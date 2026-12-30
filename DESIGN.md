@@ -1,0 +1,23 @@
+# Next.js SDK design notes
+
+Scope: a confidential web client running on Next.js 16 App Router (Node.js), not a browser SPA or an authorization server. These are developer experience comparisons from public integration guides, not a security audit or an exhaustive market survey.
+
+| Integration reviewed                                                               | Useful pattern                                          | Sigilen decision                                                                                                             |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [Auth0](https://auth0.com/docs/quickstart/webapp/nextjs)                           | One server client, environment defaults, `getSession()` | One lazy factory per application. Don't require a global proxy or expose a token endpoint.                                   |
+| [Clerk](https://clerk.com/docs/reference/nextjs/app-router/auth)                   | `auth.protect()` separates page and API outcomes        | `requireSession` redirects pages; `withAuth` returns JSON 401. Applications still check resource access.                     |
+| [WorkOS AuthKit](https://workos.com/docs/sdks/authkit-nextjs)                      | Explicit callback and post-login path                   | Register one exact callback; pass a local `returnTo` through the existing transaction.                                       |
+| [Auth.js](https://authjs.dev/reference/nextjs)                                     | Export route handlers from a shared config              | `export const { GET, POST } = sigilen.handlers`.                                                                             |
+| [Better Auth](https://better-auth.com/docs/integrations/next)                      | Distinct server and client imports                      | `server-only` guards `/server`; `/client` is a React boundary.                                                               |
+| [Kinde](https://docs.kinde.com/developer-tools/sdks/backend/nextjs-sdk/)           | Single dynamic route and organization helpers           | One `[action]` segment and typed organization/role data from the session.                                                    |
+| [Logto](https://docs.logto.io/quick-starts/next-app-router)                        | Server-managed redirects and context                    | Native links and a POST logout form work without JavaScript or per-button server actions.                                    |
+| [Supabase](https://supabase.com/docs/guides/getting-started/tutorials/with-nextjs) | Cookie writes need a response boundary                  | Keep refresh in protected Route Handlers, commit pending cookies even on rejected refresh, and document read-only rendering. |
+| [Descope](https://docs.descope.com/getting-started/nextjs/user-and-session-data)   | Ambient and explicit request session reads              | `getSession()` uses Next headers; `getSession(request)` works without ambient state.                                         |
+
+## Fit with Sigilen
+
+- [TypeScript](https://github.com/Tanver-Hasan/sigilen-js/blob/main/src/index.ts): keep the separation between identity and grants. The browser client owns browser storage, DPoP and redirects for **public** clients. Its [server entry](https://github.com/Tanver-Hasan/sigilen-js/blob/main/src/server.ts) also has lower-level client and organization proxy tools. Neither is a second session owner here.
+- [React](https://github.com/Tanver-Hasan/sigilen-react/blob/main/src/hooks.ts): retain `SigilenProvider`, `useSession`, `useAuth`, `isAuthenticated`, and organization context. Unlike the SPA provider, hydrate from server props, not a browser client. No popup, redirect callback hook, or client token getter. Use full navigation for auth transitions.
+- [Server](https://github.com/Tanver-Hasan/sigilen-server-nodejs/blob/v0.1.0-alpha.0/src/server.ts): delegate protocol, discovery, PAR, PKCE, ID token validation, transaction/session cookies, refresh and logout to the existing release. Like its Hono and Express adapters, create one `RequestAuth` per request. The adapter owns Next integration, the public projection, HTTP method/origin policy, and cache policy.
+
+This release intentionally does not cover Pages Router, Edge, background renewal, back-channel logout or browser-only auth flows. The example tests the application session, not the permissions of a downstream resource server.

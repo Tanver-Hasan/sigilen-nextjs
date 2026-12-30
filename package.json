@@ -1,0 +1,59 @@
+{
+  "name": "@sigilen/nextjs",
+  "version": "0.1.0-alpha.0",
+  "description": "Sigilen authentication for Next.js App Router",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tanver-Hasan/sigilen-nextjs.git"
+  },
+  "packageManager": "pnpm@12.31.0",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run src",
+    "test:e2e": "node --test test/example.test.mjs",
+    "dev": "pnpm build && pnpm --dir example dev",
+    "demo": "pnpm build && node test/demo.mjs",
+    "build:example": "pnpm build && pnpm --dir example build"
+  },
+  "dependencies": {
+    "@sigilen/server": "https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "jose": "^6.3.1",
+    "next": "16.5.3",
+    "playwright": "1.65.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "~5.9.3",
+    "vite-plus": "1.11.1"
+  },
+  "peerDependencies": {
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

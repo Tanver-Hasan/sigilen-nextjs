@@ -1,6 +1,14 @@
+import { MemorySessionStore } from "@sigilen/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { startIssuer } from "../test/issuer.mjs";
-import { createSigilen } from "./server.js";
+import {
+  accountReturnHint,
+  createSigilen,
+  withoutAccountResult,
+  type AccountScope,
+  type ServerAccount,
+  type SigilenOptions,
+} from "./server.js";
 
 vi.mock("server-only", () => ({}));
 const incoming = vi.hoisted(() => new Headers());
@@ -21,8 +29,8 @@ function cookie(response: Response) {
     .join("; ");
 }
 
-async function setup(opts?: Parameters<typeof startIssuer>[1]) {
-  const { issuer, clientId, clientSecret, secret, close } = await startIssuer(baseUrl, opts);
+async function setup(opts?: Parameters<typeof startIssuer>[1], overrides: Partial<SigilenOptions> = {}) {
+  const { issuer, clientId, clientSecret, secret, close, logoutToken } = await startIssuer(baseUrl, opts);
   cleanup.push(close);
   const options = {
     issuer,
@@ -31,6 +39,7 @@ async function setup(opts?: Parameters<typeof startIssuer>[1]) {
     session: { secret },
     clientAuth: { method: "client_secret_basic" as const, clientSecret },
     login: { organization: "org_demo" },
+    ...overrides,
   };
   const sdk = createSigilen(options);
   async function login(returnTo = "/private?tab=1", action = "login") {
@@ -48,7 +57,19 @@ async function setup(opts?: Parameters<typeof startIssuer>[1]) {
     const { callback, headers } = await login(returnTo, action);
     return sdk.handlers.GET(new Request(callback, { headers }));
   }
-  return { sdk, options, login, signIn };
+  return { sdk, options, login, signIn, logoutToken };
+}
+
+function authenticated(response: Response, method = "GET", origin = baseUrl) {
+  return new Request(`${baseUrl}/api/example`, { method, headers: { cookie: cookie(response), origin } });
+}
+
+function accountFetch(reply: (url: URL, init: RequestInit) => Response): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname.startsWith("/me/")) return reply(url, init ?? {});
+    return fetch(input, init);
+  };
 }
 
 describe("App Router adapter", () => {
@@ -124,5 +145,371 @@ describe("App Router adapter", () => {
       expect(cookie(response)).not.toBe(headers.cookie);
       expect((await route(new Request(baseUrl, { headers: { cookie: cookie(response) } }))).status).toBe(200);
     }
+  });
+});
+
+describe("My Account", () => {
+  it("sends no account scopes or resource by default and requires a grant to read a profile", async () => {
+    const { sdk, signIn } = await setup();
+    const start = await sdk.handlers.GET(new Request(`${baseUrl}/api/auth/login`));
+    const query = new URL(start.headers.get("location") ?? "").searchParams;
+    expect(query.has("resource")).toBe(false);
+    expect(query.get("scope")).toBe("openid profile email");
+    const session = cookie(await signIn());
+    const route = sdk.withAuth(async ({ account }) => Response.json(await account.getProfile()));
+    const response = await route(new Request(baseUrl, { headers: { cookie: session } }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "insufficient_scope" });
+  });
+
+  it("uses the existing grant for typed reads, and commits rotation on the response", async () => {
+    const endpoints: string[] = [];
+    const { sdk, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        accountScopes: [
+          "account:profile:read",
+          "account:sessions:read",
+          "account:authenticators:read",
+          "account:consents:read",
+          "account:identities:read",
+        ],
+        fetch: accountFetch((url, init) => {
+          expect(init).toMatchObject({ redirect: "manual", cache: "no-store", signal: expect.any(AbortSignal) });
+          expect(new Headers(init.headers).get("authorization")).toBe("Bearer test-renewed");
+          endpoints.push(url.pathname);
+          return Response.json({
+            sub: "demo-user",
+            username: "alex",
+            updated_at: null,
+            attributes: [],
+            sessions: [],
+            authentication_methods: [],
+            consents: [],
+            identities: [],
+          });
+        }),
+      },
+    );
+    const route = sdk.withAuth(async ({ account }) => {
+      const user = await account.getProfile();
+      const data = await Promise.all([
+        account.listSessions(),
+        account.listAuthenticationMethods(),
+        account.listConsents(),
+        account.listIdentities(),
+      ]);
+      return Response.json({ name: user.username, data });
+    });
+    const signedIn = await signIn();
+    const result = await route(authenticated(signedIn));
+    expect(await result.json()).toEqual({ name: "alex", data: [[], [], [], []] });
+    expect(endpoints.sort()).toEqual([
+      "/me/v1/authentication-methods",
+      "/me/v1/consents",
+      "/me/v1/identities",
+      "/me/v1/profile",
+      "/me/v1/sessions",
+    ]);
+    expect(cookie(result)).not.toBe("");
+    expect(cookie(result)).not.toBe(cookie(signedIn));
+  });
+
+  it("checks the returned token scope even when the requested scope was configured", async () => {
+    const { sdk, signIn } = await setup({ grantedScope: "openid" }, { accountScopes: ["account:profile:read"] });
+    const route = sdk.withAuth(async ({ account }) => Response.json(await account.getProfile()));
+    expect((await route(authenticated(await signIn()))).status).toBe(403);
+  });
+
+  it("allows writes only through same-origin mutations and never retries an MFA challenge", async () => {
+    const send = vi.fn((url: URL, init: RequestInit) => {
+      expect(url.pathname).toBe("/me/v1/profile");
+      expect(init.method).toBe("PATCH");
+      expect(JSON.parse(String(init.body))).toEqual({ name: "New" });
+      return new Response(null, {
+        status: 401,
+        headers: { "www-authenticate": 'Bearer error="insufficient_user_authentication", acr_values="aal2"' },
+      });
+    });
+    const { sdk, signIn } = await setup({}, { accountScopes: ["account:profile:write"], fetch: accountFetch(send) });
+    const route = sdk.withAuth(async ({ account }) => Response.json(await account.patchProfile({ name: "New" })));
+    const session = await signIn();
+    expect((await route(authenticated(session))).status).toBe(403);
+    expect((await route(authenticated(session, "POST", "https://elsewhere.test"))).status).toBe(403);
+    expect(send).not.toHaveBeenCalled();
+    const response = await route(authenticated(session, "POST"));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: "insufficient_user_authentication" });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([302, 503, 429, 401, 403])("returns sanitized errors for account HTTP %i", async (status) => {
+    const send = vi.fn(() =>
+      Response.json(
+        {
+          error: status === 403 ? "insufficient_scope" : "invalid_token",
+          error_description: "private-detail",
+        },
+        { status, headers: { location: "https://elsewhere.test" } },
+      ),
+    );
+    const { sdk, signIn } = await setup({}, { accountScopes: ["account:profile:read"], fetch: accountFetch(send) });
+    const route = sdk.withAuth(async ({ account }) => Response.json(await account.getProfile()));
+    const response = await route(authenticated(await signIn()));
+    expect(response.status).toBe(status === 302 || status === 429 ? 503 : status);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(response.headers.has("location")).toBe(false);
+    expect(await response.text()).not.toContain("private-detail");
+  });
+
+  it.each(["password", "deletion", "failure after deletion"])("drops local and stored sessions on %s", async (operation) => {
+    const store = new MemorySessionStore();
+    const { sdk, signIn } = await setup(
+      {},
+      {
+        session: { store, secret: crypto.randomUUID() },
+        accountScopes: ["account:delete", "account:authenticators:manage"],
+        fetch: accountFetch((url, init) => {
+          if (url.pathname === "/me/v1/password" && init.method === "POST") return Response.json({ changed: true });
+          if (url.pathname === "/me/v1" && init.method === "DELETE") return new Response(null, { status: 204 });
+          return new Response(null, { status: 400 });
+        }),
+      },
+    );
+    const route = sdk.withAuth(async ({ account }) => {
+      if (operation === "password") await account.changePassword("fixture-current", "fixture-new");
+      else await account.deleteAccount();
+      if (operation === "failure after deletion") throw new Error("private detail");
+      return new Response(null, { status: 204 });
+    });
+    const session = await signIn();
+    const response = await route(authenticated(session, "POST"));
+    expect(response.status).toBe(operation === "failure after deletion" ? 500 : 204);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await sdk.getSession(authenticated(session))).toBeNull();
+  });
+
+  it("does not read or mutate the second tenant with the first tenant's session", async () => {
+    const first = await setup();
+    const second = await setup({}, { session: first.options.session, accountScopes: ["account:sessions:read", "account:sessions:manage"] });
+    const session = await first.signIn();
+    const handler = vi.fn(async ({ account }: { account: ServerAccount }, request: Request) =>
+      Response.json(request.method === "GET" ? await account.listSessions() : await account.revokeOtherSessions()),
+    );
+    for (const method of ["GET", "POST"]) {
+      expect((await second.sdk.withAuth(handler)(authenticated(session, method))).status).toBe(401);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("keeps account API access opt-in, including environment-based configuration", async () => {
+    const { options } = await setup();
+    vi.stubEnv("SIGILEN_BASE_URL", baseUrl);
+    vi.stubEnv("SIGILEN_ISSUER", options.issuer);
+    vi.stubEnv("SIGILEN_CLIENT_ID", options.clientId);
+    vi.stubEnv("SIGILEN_CLIENT_SECRET", "fixture");
+    vi.stubEnv("SIGILEN_SESSION_SECRET", crypto.randomUUID());
+    vi.stubEnv("SIGILEN_ACCOUNT_SCOPES", "account:unknown");
+    try {
+      expect(() => createSigilen().accountUrl()).toThrow("Unknown My Account scope");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  const method = { id: "m", name: null, type: "totp", created_at: 1, last_used_at: null, bound_at_aal: 1 };
+  const challenge = { challengeId: "c", code: "000000" };
+  const phone = { challenge_id: "c", phone_masked: "***0123", phone_last4: "0123", resend_at: 12, expires_in: 60 };
+  const verified = { authentication_method: method };
+  const profile = { sub: "demo-user", username: "alex", updated_at: null, attributes: [] };
+  const factor = "account:authenticators:manage";
+  const write = "account:profile:write";
+  const cases: [AccountScope, string, string, (account: ServerAccount) => Promise<unknown>, unknown, number?][] = [
+    [write, "PATCH", "profile", (a) => a.patchProfile({ name: "Alex" }), profile],
+    [
+      write,
+      "POST",
+      "profile/email",
+      (a) => a.startEmailChange("new@example.test"),
+      { challenge_id: "c", email_masked: "n***", expires_in: 60 },
+    ],
+    [write, "POST", "profile/email/verify", (a) => a.verifyEmailChange("c", "000000"), { email: "new@example.test", email_verified: true }],
+    [write, "POST", "profile/phone", (a) => a.startPhoneChange("+12025550123"), phone],
+    [
+      write,
+      "POST",
+      "profile/phone/verify",
+      (a) => a.verifyPhoneChange("c", "000000"),
+      { phone_number: "+12025550123", phone_number_verified: true },
+    ],
+    [
+      factor,
+      "POST",
+      "authentication-methods/totp",
+      (a) => a.startTotp(),
+      { challenge_id: "c", secret: "fixture", otpauth_uri: "fixture", expires_in: 60 },
+    ],
+    [factor, "POST", "authentication-methods/totp/verify", (a) => a.verifyTotp(challenge), verified, 201],
+    [
+      factor,
+      "POST",
+      "authentication-methods/email",
+      (a) => a.startEmailFactor(),
+      { challenge_id: "c", destination_masked: "***", expires_in: 60 },
+    ],
+    [
+      factor,
+      "POST",
+      "authentication-methods/email/verify",
+      (a) => a.verifyEmailFactor(challenge),
+      { authentication_method: { ...method, type: "email" } },
+      201,
+    ],
+    [factor, "POST", "authentication-methods/sms", (a) => a.startSmsFactor(), phone],
+    [
+      factor,
+      "POST",
+      "authentication-methods/sms/verify",
+      (a) => a.verifySmsFactor(challenge),
+      { authentication_method: { ...method, type: "sms" } },
+      201,
+    ],
+    [
+      factor,
+      "POST",
+      "authentication-methods/recovery-codes",
+      (a) => a.createRecoveryCodes(),
+      { recovery_codes: ["fixture"], count: 1 },
+      201,
+    ],
+    [factor, "POST", "authentication-methods/passkeys/options", (a) => a.startPasskey(), { challenge_id: "c", challenge: "fixture" }],
+    [
+      factor,
+      "POST",
+      "authentication-methods/passkeys/verify",
+      (a) => a.verifyPasskey({ challengeId: "c", attestationResponse: {} }),
+      {
+        authentication_method: {
+          ...method,
+          type: "passkey",
+          aaguid: null,
+          device_type: "multi_device",
+          backed_up: true,
+          discoverable: true,
+          transports: [],
+          attestation_trusted: false,
+          certification_level: null,
+          usage: [],
+        },
+      },
+      201,
+    ],
+    [factor, "PATCH", "authentication-methods/m", (a) => a.renameAuthenticationMethod("m", "Work"), verified],
+    [factor, "DELETE", "authentication-methods/m", (a) => a.deleteAuthenticationMethod("m"), { deleted: true, id: "m", type: "totp" }],
+    ["account:sessions:manage", "DELETE", "sessions/s", (a) => a.revokeSession("s"), { revoked: true, id: "s" }],
+    ["account:sessions:manage", "DELETE", "sessions", (a) => a.revokeOtherSessions(), { revoked_sessions: 1 }],
+    ["account:identities:manage", "DELETE", "identities/i", (a) => a.unlinkIdentity("i"), null, 204],
+    ["account:consents:manage", "DELETE", "consents/app", (a) => a.revokeConsent("app"), null, 204],
+    [
+      "account:profile:read",
+      "GET",
+      "export",
+      (a) => a.exportData(),
+      {
+        exported_at: "2026-12-30",
+        profile: { ...profile, id: "demo-user", custom_attributes: {} },
+        authentication_methods: [],
+        consents: [],
+        identities: [],
+        sessions: [],
+      },
+    ],
+  ];
+  it.each(cases)("bridges one %s grant to %s /me/v1/%s", async (scope, verb, path, call, body, status = 200) => {
+    const send = vi.fn((url: URL, init: RequestInit) => {
+      expect(url.pathname).toBe(`/me/v1/${path}`);
+      expect(init.method ?? "GET").toBe(verb);
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer test-access");
+      return status === 204 ? new Response(null, { status }) : Response.json(body, { status });
+    });
+    const { sdk, signIn } = await setup({}, { accountScopes: [scope], fetch: accountFetch(send) });
+    const route = sdk.withAuth(async ({ account }) => {
+      await call(account);
+      return new Response(null, { status: 204 });
+    });
+    expect((await route(authenticated(await signIn(), verb))).status).toBe(204);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("recognizes return hints as display data only", async () => {
+    const { sdk } = await setup();
+    const url = `${baseUrl}/?result=profile_updated&tab=1`;
+    expect(accountReturnHint(url)).toBe("profile_updated");
+    expect(accountReturnHint(`${baseUrl}/?result=arbitrary`)).toBeNull();
+    expect(withoutAccountResult(url)).toBe(`${baseUrl}/?tab=1`);
+    expect(await sdk.getSession(new Request(url))).toBeNull();
+  });
+
+  it("uses the issuer's registered return link and only asks for configured account scopes", async () => {
+    const { sdk, options } = await setup({}, { accountScopes: ["account:profile:read"] });
+    const page = new URL(sdk.accountUrl("security"));
+    expect(page.origin).toBe(options.issuer);
+    expect(page.pathname).toBe("/account/security");
+    expect(page.searchParams.get("redirect_uri")).toBe(`${baseUrl}/`);
+    expect(page.searchParams.get("client_id")).toBe(options.clientId);
+    const start = await sdk.handlers.GET(new Request(`${baseUrl}/api/auth/login`));
+    const query = new URL(start.headers.get("location") ?? "").searchParams;
+    expect(query.getAll("resource")).toEqual([`${options.issuer}/me/`]);
+    expect(query.get("scope")).toBe("openid profile email account:profile:read");
+  });
+});
+
+describe("application policies", () => {
+  it("enforces organization and role on the server", async () => {
+    const { sdk, signIn } = await setup();
+    const signedIn = await signIn();
+    const handler = vi.fn(() => new Response("allowed"));
+    const route = (organizationId: string, role: string) => sdk.withAuth(handler, { organizationId, role })(authenticated(signedIn));
+    expect((await route("other", "member")).status).toBe(403);
+    expect((await route("org_demo", "admin")).status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
+    expect((await route("org_demo", "member")).status).toBe(200);
+  });
+
+  it("rejects unregistered grants, omitted token scopes and invalid server configuration", async () => {
+    const { sdk, options, signIn } = await setup();
+    const signedIn = await signIn();
+    for (const grant of [{ resource: "https://other.test" }, { scope: "orders:write" }]) {
+      const route = sdk.withAuth(async ({ getAccessToken }) => {
+        await getAccessToken(grant);
+        return new Response("accepted");
+      });
+      expect((await route(authenticated(signedIn))).status).toBe(403);
+    }
+    expect(() => createSigilen({ ...options, postLogoutRedirectUri: "https://other.test" })).toThrow("origin");
+    expect(() => createSigilen({ ...options, backchannelLogout: true })).toThrow("store");
+    expect(() => createSigilen({ ...options, baseUrl: `${baseUrl}/subpath` })).toThrow("origin");
+  });
+
+  it("requires a signed back-channel event before clearing a stored session", async () => {
+    const { sdk, signIn, logoutToken } = await setup(
+      {},
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        backchannelLogout: true,
+      },
+    );
+    const session = await signIn();
+    const submit = (value: string) =>
+      sdk.handlers.POST(
+        new Request(`${baseUrl}/api/auth/backchannel-logout`, {
+          method: "POST",
+          body: new URLSearchParams({ logout_token: value }),
+        }),
+      );
+    expect((await submit("invalid")).status).toBe(400);
+    expect(await sdk.getSession(authenticated(session))).not.toBeNull();
+    expect((await submit(await logoutToken())).status).toBe(200);
+    expect(await sdk.getSession(authenticated(session))).toBeNull();
   });
 });

@@ -1,10 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import { SigilenProvider, useAuth, useSession, type Session } from "./client.js";
+import { SigilenProvider, useAuth, useOrganization, useSession, type Session } from "./client.js";
 
 function Status() {
-  const { user, organization, isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+  const organization = useOrganization();
   const session = useSession();
   return isAuthenticated ? `${user?.name}/${organization?.id}/${session?.expiresAt}` : "signed out";
 }

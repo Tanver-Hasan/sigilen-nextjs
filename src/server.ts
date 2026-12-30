@@ -1,4 +1,5 @@
 import "server-only";
+import { AuthError, hostedAccountUrl, myAccountAudience, type AccountScope, type HostedAccountPage } from "@sigilen/auth";
 import {
   createSigilenServer,
   sanitizeReturnTo,
@@ -9,17 +10,33 @@ import {
 } from "@sigilen/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { accountScopes, checkedToken, requestAccount, type ServerAccount } from "./account.js";
 import { snapshot, type Session } from "./session.js";
 
+export { ACCOUNT_SCOPES, accountReturnHint, withoutAccountResult, myAccountAudience } from "@sigilen/auth";
+export type {
+  AccountScope,
+  HostedAccountPage,
+  AccountProfile,
+  AccountSession,
+  AuthenticationMethod,
+  AccountConsent,
+  AccountIdentity,
+} from "@sigilen/auth";
+export type { ServerAccount } from "./account.js";
+export type { SessionStore, StoredSession } from "@sigilen/server";
 export type { Session } from "./session.js";
 
 export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
   login?: Omit<LoginOptions, "screen" | "returnTo">;
+  accountScopes?: readonly AccountScope[];
+  backchannelLogout?: boolean;
 };
 
 export interface ProtectedContext {
   session: Session;
   getAccessToken: RequestAuth["getAccessToken"];
+  account: ServerAccount;
 }
 
 const routes = {
@@ -42,6 +59,7 @@ function fromEnv(): SigilenOptions {
     baseUrl: env("SIGILEN_BASE_URL"),
     clientAuth: { method: "client_secret_basic", clientSecret: env("SIGILEN_CLIENT_SECRET") },
     session: { secret: env("SIGILEN_SESSION_SECRET") },
+    accountScopes: accountScopes(process.env.SIGILEN_ACCOUNT_SCOPES?.trim().split(/\s+/).filter(Boolean) ?? []),
   };
 }
 
@@ -56,27 +74,65 @@ function privateResponse(response: Response) {
 }
 
 function configure(options: SigilenOptions) {
-  const { login, ...config } = options;
+  const { login, accountScopes: requested = [], backchannelLogout, ...config } = options;
+  const scopes = accountScopes(requested);
+  const scope = config.scope ?? "openid profile email";
+  const resources = new Set(config.resources);
+  if (scopes.length) resources.add(myAccountAudience(config.issuer));
   const server = createSigilenServer({
-    scope: "openid profile email",
     onError: (error) => failure(error instanceof SigilenServerError && error.status === 503 ? 503 : 400, "authentication_failed"),
     ...config,
-    routes,
+    scope: [...new Set([...scope.split(/\s+/), ...scopes])].join(" "),
+    resources: [...resources],
+    routes: { ...routes, backchannelLogout: backchannelLogout ? "/api/auth/backchannel-logout" : false },
   });
   const origin = new URL(server.options.baseUrl).origin;
   if (origin !== server.options.baseUrl) throw new TypeError("baseUrl must be an origin without a path");
-  return { server, login, origin };
+  const logout = new URL(server.options.postLogoutRedirectUri);
+  if (logout.origin !== origin || logout.username || logout.password || logout.hash) {
+    throw new TypeError("postLogoutRedirectUri must stay on the application origin");
+  }
+  return { server, login, origin, scopes };
 }
 
-/** Create once per application. Only issuer metadata and configuration are shared across requests. */
+function authFailure(error: unknown) {
+  if (!(error instanceof SigilenServerError || error instanceof AuthError)) throw error;
+  switch (error.code) {
+    case "insufficient_user_authentication":
+      return failure(401, "insufficient_user_authentication");
+    case "invalid_target":
+    case "forbidden":
+    case "insufficient_scope":
+      return failure(403, error.code);
+    case "network_error":
+    case "service_unavailable":
+      return failure(503, "service_unavailable");
+    case "invalid_token":
+    case "invalid_grant":
+    case "login_required":
+      return failure(401, "login_required");
+    default:
+      return error instanceof AuthError ? failure(400, "account_request_failed") : failure(503, "service_unavailable");
+  }
+}
+
+/** Create once per application. RequestAuth and account clients are never shared. */
 export function createSigilen(options?: SigilenOptions) {
   // Next imports route modules at build time, before runtime secrets may be available.
   let configured = options && configure(options);
   const config = () => (configured ??= configure(fromEnv()));
 
+  function accountUrl(page: HostedAccountPage = "home") {
+    const { server, origin } = config();
+    return hostedAccountUrl(server.options.issuer, page, server.options.clientId, `${origin}/`);
+  }
+
   async function handle(request: Request): Promise<Response> {
     const { server, origin, login } = config();
     const { pathname, searchParams } = new URL(request.url);
+    if (pathname === server.options.routes.backchannelLogout) {
+      return request.method === "POST" ? server.backchannelLogout(request) : failure(405, "method_not_allowed");
+    }
     if (pathname === routes.logout) {
       if (request.method !== "POST") return failure(405, "method_not_allowed");
       if (request.headers.get("origin") !== origin) return failure(403, "forbidden");
@@ -114,27 +170,49 @@ export function createSigilen(options?: SigilenOptions) {
     return session;
   }
 
-  function withAuth(handler: (context: ProtectedContext, request: Request) => Response | Promise<Response>) {
+  function withAuth(
+    handler: (context: ProtectedContext, request: Request) => Response | Promise<Response>,
+    organization?: { organizationId: string; role?: string },
+  ) {
     return async (request: Request): Promise<Response> => {
-      const { server, origin } = config();
+      const { server, origin, scopes } = config();
       if (!["GET", "HEAD"].includes(request.method) && request.headers.get("origin") !== origin) {
         return privateResponse(failure(403, "forbidden"));
       }
       const auth = await server.forRequest(request);
       const session = snapshot(auth, server.options.issuer);
+      const commit = (response: Response) => privateResponse(auth.commit(response));
+      if (!session) return commit(failure(401, "login_required"));
+      if (
+        organization &&
+        (!session.organization ||
+          session.organization.id !== organization.organizationId ||
+          (organization.role !== undefined && !session.organization.roles.includes(organization.role)))
+      ) {
+        return commit(failure(403, "forbidden"));
+      }
+      let ended = false;
+      const getAccessToken = checkedToken(auth);
+      const account = requestAccount(server, request, scopes, getAccessToken, () => {
+        ended = true;
+      });
       let response: Response;
       try {
-        response = session
-          ? await handler({ session, getAccessToken: auth.getAccessToken.bind(auth) }, request)
-          : failure(401, "login_required");
+        response = await handler({ session, getAccessToken, account }, request);
       } catch (error) {
-        if (!(error instanceof SigilenServerError)) throw error;
-        response = error.status === 503 ? failure(503, "service_unavailable") : failure(401, "login_required");
+        // Always clear an ended session, even if the application failed to render its response.
+        response = ended ? failure(500, "account_request_failed") : authFailure(error);
       }
-      // Preserve every pending cookie, including rotation and invalid-session deletions.
-      return privateResponse(auth.commit(response));
+      if (ended) {
+        // Password changes and account deletion terminate the session. Never commit a pending renewal over the deletion.
+        const logout = await server.logout(request);
+        const out = new Response(response.body, response);
+        for (const value of logout.headers.getSetCookie()) out.headers.append("set-cookie", value);
+        return privateResponse(out);
+      }
+      return commit(response);
     };
   }
 
-  return { handlers: { GET: route, POST: route }, getSession, requireSession, withAuth };
+  return { handlers: { GET: route, POST: route }, getSession, requireSession, withAuth, accountUrl };
 }

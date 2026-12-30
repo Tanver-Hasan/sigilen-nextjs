@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@sigilen/auth':
+        specifier: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz
+        version: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz
       '@sigilen/server':
         specifier: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz
         version: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz
@@ -822,6 +825,10 @@ packages:
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
+
+  '@sigilen/auth@https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz':
+    resolution: {integrity: sha512-Uet9AtJBrR65rBeEr6EuXWXLcJwAj8HJqp4bRlVYa5nRaH9JhGF/aS0fLjQLR5cnRBCFp0m++JavcWAoDWL0eQ==, tarball: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz}
+    version: 0.1.0-alpha.2
 
   '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz':
     resolution: {integrity: sha512-c4f0/lSjq8fKATwISOkS6ZPsZmJkXTgN2B9Q9BpNmqEOIQALYqBb+B3F/LjLuBNzUk3vFgB6my7MleS17Vjr0Q==, tarball: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz}
@@ -1886,6 +1893,10 @@ snapshots:
   '@oxlint/plugins@1.98.0': {}
 
   '@polka/url@1.0.0-next.29': {}
+
+  '@sigilen/auth@https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz':
+    dependencies:
+      jose: 6.3.1
 
   '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz':
     dependencies:

@@ -1,6 +1,6 @@
 {
   "name": "@sigilen/nextjs",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Sigilen authentication for Next.js App Router",
   "repository": {
     "type": "git",
@@ -25,14 +25,20 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepack": "pnpm build",
+    "lint": "vp lint src test example/app example/auth.ts && vp fmt --config .oxfmtrc.json --check src test example/app example/auth.ts",
+    "test:package": "node --test test/package.test.mjs",
+    "test:tenant": "node --test test/tenant.test.mjs",
+    "test:staging": "node --env-file-if-exists=.env.staging.local --test test/staging.test.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter sigilen-nextjs-example typecheck && pnpm test:package",
     "typecheck": "tsc --noEmit",
     "test": "vp test run src",
-    "test:e2e": "node --test test/example.test.mjs",
+    "test:e2e": "pnpm build:example && node --test test/example.test.mjs",
     "dev": "pnpm build && pnpm --dir example dev",
     "demo": "pnpm build && node test/demo.mjs",
     "build:example": "pnpm build && pnpm --dir example build"
   },
   "dependencies": {
+    "@sigilen/auth": "https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz",
     "@sigilen/server": "https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz",
     "server-only": "0.0.1"
   },

@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0-alpha.1 (unreleased)
+
+- Link to hosted My Account pages with `accountUrl()` and use the request-scoped `account` API inside `withAuth`. API scopes are opt-in.
+- Require an organization and optional role in protected handlers. Read the organization snapshot with `useOrganization()`.
+- Enable signed back-channel logout with a shared session store that supports `deleteBy`.
+- Exercise the hosted portal and a limited profile projection in the Next.js example. Add production browser, package and opt-in staging tests.
+
+**Upgrade:** Register the application root with its trailing slash as a redirect URI for hosted account returns. Keep the OAuth callback registered separately. Custom post-logout redirects must stay on the application origin. Requests for ungranted scopes or resources now return `403`. The adapter adds the pinned `@sigilen/auth` GitHub release as a server dependency.
+
+**Compatibility:** Next.js 16 App Router, React 19, Node.js, ESM. The account bridge uses bearer grants. See `READINESS.md` for the supported scope subset and outstanding release checks.

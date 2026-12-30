@@ -17,13 +17,13 @@ Open **http://127.0.0.1:3000** (not `localhost`). Send a request while signed ou
 
 ## Use a Sigilen tenant
 
-1. Register a confidential Web Application with `client_secret_basic` and scopes `openid profile email`. Use **`http://127.0.0.1:3000/api/auth/callback`** as the exact redirect URI and **`http://127.0.0.1:3000/`** as the post-logout redirect URI.
+1. Register a confidential Web Application with `client_secret_basic` and scopes `openid profile email`. Use **`http://127.0.0.1:3000/api/auth/callback`** as the exact OAuth redirect URI. Register **`http://127.0.0.1:3000/`** as both an additional redirect URI for hosted My Account and a post-logout redirect URI.
 2. Copy `example/.env.example` to `example/.env.local`. Fill in the issuer, client ID, client secret and a fresh session secret (`openssl rand -hex 32`). Do not reuse session secrets across issuers, clients or deployments. Never use `NEXT_PUBLIC_` for secrets.
 3. Stop demo mode, run `pnpm dev`, and visit the registered origin. Sign in or create an account if your tenant permits signup. Use HTTPS and update both registered URLs for production. Keep authorization query strings and cookies out of access logs.
 
 ## Add to another App Router app
 
-Run `pnpm pack` here and install the resulting `.tgz` in your app with `pnpm add /path/to/sigilen-nextjs-0.1.0-alpha.0.tgz`. The runtime dependency `@sigilen/server` currently comes from its pinned GitHub release. Set `SIGILEN_ISSUER`, `SIGILEN_BASE_URL` (public origin only), `SIGILEN_CLIENT_ID`, `SIGILEN_CLIENT_SECRET` and `SIGILEN_SESSION_SECRET` in your server environment.
+Run `pnpm pack` here and install the resulting `.tgz` in your app with `pnpm add /path/to/sigilen-nextjs-0.1.0-alpha.1.tgz`. Both `@sigilen/server` and `@sigilen/auth` come from pinned GitHub releases. Set `SIGILEN_ISSUER`, `SIGILEN_BASE_URL` (public origin only), `SIGILEN_CLIENT_ID`, `SIGILEN_CLIENT_SECRET` and `SIGILEN_SESSION_SECRET` in your server environment.
 
 ```ts
 // auth.ts
@@ -74,15 +74,77 @@ export const GET = sigilen.withAuth(({ session }) =>
 
 For custom configuration pass a complete `SigilenOptions` object **instead** of relying on environment defaults: `issuer`, `baseUrl`, `clientId`, `clientAuth`, `session`, and optionally `resources`, `scope`, `login: { organization, connection }`, `usePar` or other server options. Login hints are not authorization. Use `scope: "openid profile email offline_access"` only when refresh is needed and enabled. Inside `withAuth`, `await getAccessToken({ resource })` retrieves a server-side grant for a configured resource. Never serialize it or send it to a user-supplied URL. Return a `Response` from the handler so rotated cookies reach the browser.
 
+## My Account
+
+For hosted self-service, render a native link from a Server Component. The issuer owns the UI, sign-in, confirmation and any required MFA. No My Account API grant is needed for hosted pages. The app session and the issuer's browser session are separate.
+
+```tsx
+const session = await sigilen.requireSession("/account");
+return <a href={sigilen.accountUrl("security")}>Manage sign-in methods</a>;
+```
+
+`accountUrl()` defaults to `home`. Other destinations: `profile`, `security`, `passkey`, `password`, `email`, `phone`, `sessions`, `apps`, `delete`. The SDK sends the configured client ID and exact `${baseUrl}/` return URI. This is **not** the OAuth callback. `accountReturnHint(absoluteUrl)` recognizes issuer result strings, and `withoutAccountResult(absoluteUrl)` strips the hint. Never grant permissions, confirm a change or end a session from `?result=`. Read current state from the API or sign in again.
+
+For direct access, grant your confidential application the required scopes on Sigilen's built-in **My Account API** (`my-account`). Add just those scopes to the client and set this on the server, then restart and sign in again:
+
+```dotenv
+SIGILEN_ACCOUNT_SCOPES=account:profile:read account:sessions:read
+```
+
+Or pass `accountScopes: ["account:profile:read", "account:sessions:read"]` in a complete `SigilenOptions`. The SDK adds the `{issuer}/me/` resource and scopes at login. The default is no account scopes. Use My Account as the only resource for the example. The normal `scope` option alone does not enable account methods.
+
+```ts
+// app/api/account/route.ts
+import { sigilen } from "../../../auth";
+
+export const GET = sigilen.withAuth(async ({ account, session }) => {
+  const profile = await account.getProfile();
+  if (profile.sub !== session.user.sub) return new Response(null, { status: 403 });
+  return Response.json({ username: profile.username });
+});
+```
+
+Use a separate, same-origin mutation handler for each change. Validate inputs and require explicit user confirmation for destructive actions. Do not expose an arbitrary method dispatcher. Never return token objects, raw exports, enrollment secrets or recovery codes in ordinary session JSON.
+
+| Scope suffix (prefix `account:`)        | Server methods                                                                                                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profile:read`                          | `getProfile`, `exportData`                                                                                                                                                                                                                    |
+| `profile:write`                         | `patchProfile`, `startEmailChange`, `verifyEmailChange`, `startPhoneChange`, `verifyPhoneChange`                                                                                                                                              |
+| `authenticators:read`                   | `listAuthenticationMethods`                                                                                                                                                                                                                   |
+| `authenticators:manage`                 | `startTotp`, `verifyTotp`, `startEmailFactor`, `verifyEmailFactor`, `startSmsFactor`, `verifySmsFactor`, `createRecoveryCodes`, `startPasskey`, `verifyPasskey`, `renameAuthenticationMethod`, `deleteAuthenticationMethod`, `changePassword` |
+| `sessions:read` / `sessions:manage`     | `listSessions` / `revokeSession`, `revokeOtherSessions`                                                                                                                                                                                       |
+| `consents:read` / `consents:manage`     | `listConsents` / `revokeConsent`                                                                                                                                                                                                              |
+| `identities:read` / `identities:manage` | `listIdentities` / `unlinkIdentity`                                                                                                                                                                                                           |
+| `delete`                                | `deleteAccount`                                                                                                                                                                                                                               |
+
+`account.hostedUrl(page)` and `account.passkeyEndpoints()` provide links and discovery. Prefer hosted enrollment for passkeys: API options alone do not perform a WebAuthn ceremony. The server adapter supports bearer grants, not a DPoP-only or mTLS-bound resource. An account response requiring stronger authentication returns `401 insufficient_user_authentication`: take the user to the hosted flow or start a fresh sign-in with the appropriate policy. Never automatically repeat a mutation. Successful direct password changes and account deletion clear the app session.
+
+## Organizations and logout
+
+`useOrganization()` reads the provider snapshot for display. For a protected handler, pass a trusted organization ID and optionally an exact role as the second argument:
+
+```ts
+export const GET = sigilen.withAuth(({ session }) => Response.json({ subject: session.user.sub }), {
+  organizationId: "org_example",
+  role: "member",
+});
+```
+
+Missing membership, wrong organization or missing role returns `403` before the handler runs. This checks sign-in claims, not live membership or object ownership. Recheck current permissions in your application for sensitive operations.
+
+For OIDC back-channel logout, supply `backchannelLogout: true` and `session: { secret, store }` with a shared, persistent `SessionStore` implementing `deleteBy`. Scope the store to one issuer and client. Register `POST /api/auth/backchannel-logout` on the application origin. The server SDK validates the signed event; it is not a browser logout form. Cookie-only sessions cannot be centrally revoked. Do not use an in-memory store in production.
+
 ## Checks
 
 ```sh
-pnpm typecheck
-pnpm test
-pnpm build:example
-pnpm --filter sigilen-nextjs-example typecheck
 pnpm exec playwright install chromium  # if needed
-pnpm test:e2e                          # with pnpm demo running in another terminal
+pnpm check  # lint, format, both typechecks, unit tests, production build, Chromium, tarball
 ```
 
-See `DESIGN.md` in the source tree for the competitor comparison and integration boundaries. This version targets the root-mounted App Router on Node.js, not Pages Router, Edge, or a Next `basePath`.
+`pnpm test:e2e` builds the example and manages its own loopback server on port 3217. No second terminal is required.
+
+`pnpm test:tenant` is separate. Run the configured example, then provide `SIGILEN_BASE_URL`, `SIGILEN_ISSUER`, `SIGILEN_TEST_USERNAME`, `SIGILEN_TEST_PASSWORD` and the same optional `SIGILEN_ACCOUNT_SCOPES` in the test process environment. Use a disposable test user with standard hosted username/password login and no interactive consent or MFA step. Keep credentials out of commands, source and logs. When profile read is enabled the test requires a successful matching account response; without it the test requires `403`. Do not run against customer accounts.
+
+For release verification run `pnpm test:staging` against a running copy of this example connected to an HTTPS staging tenant. Supply the same test environment variables in the shell or in the ignored `.env.staging.local` at the repository root. Set `SIGILEN_ACCOUNT_SCOPES=account:profile:read account:sessions:read` on both the example and the test process. The staging check requires a matching profile and a session count; the no-grant `403` path cannot pass it. Do not put test user credentials in the example's environment.
+
+See `READINESS.md` in the repository for release gates and `DESIGN.md` for the comparison. This version targets the root-mounted App Router on Node.js, not Pages Router, Edge, or a Next `basePath`.

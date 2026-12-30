@@ -147,6 +147,15 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 
 `pnpm test:tenant` is separate. Run the configured example, then provide `SIGILEN_BASE_URL`, `SIGILEN_ISSUER`, `SIGILEN_TEST_USERNAME`, `SIGILEN_TEST_PASSWORD` and the same optional `SIGILEN_ACCOUNT_SCOPES` in the test process environment. Use a disposable test user with standard hosted username/password login and no interactive consent or MFA step. Keep credentials out of commands, source and logs. When profile read is enabled the test requires a successful matching account response; without it the test requires `403`. Do not run against customer accounts.
 
-For release verification run `pnpm test:staging` against a running copy of this example connected to an HTTPS staging tenant. Supply the same test environment variables in the shell or in the ignored `.env.staging.local` at the repository root. Set `SIGILEN_ACCOUNT_SCOPES=account:profile:read account:sessions:read` on both the example and the test process. The staging check requires a matching profile and a session count; the no-grant `403` path cannot pass it. Do not put test user credentials in the example's environment.
+For release verification, start the example against an HTTPS staging issuer. Grant `account:profile:read account:sessions:read` to the client and set both in `SIGILEN_ACCOUNT_SCOPES` for the example and test process. In another terminal at the SDK root:
+
+```sh
+cp -n .env.staging.example .env.staging.local
+# Fill in the issuer, application origin and disposable test credentials.
+pnpm check:staging
+pnpm test:staging
+```
+
+`check:staging` only validates test settings locally. It does not contact the tenant or verify grants. `test:staging` requires a matching profile, a session count, private non-cacheable API responses and signed-out denials after logout. A `403` is not a pass. Keep test credentials in the ignored root file or the test shell, never in the example environment.
 
 See `READINESS.md` in the repository for release gates and `DESIGN.md` for the comparison. This version targets the root-mounted App Router on Node.js, not Pages Router, Edge, or a Next `basePath`.

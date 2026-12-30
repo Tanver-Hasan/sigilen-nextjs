@@ -221,6 +221,31 @@ describe("My Account", () => {
     expect((await route(authenticated(await signIn()))).status).toBe(403);
   });
 
+  it("reads an updated profile and stops serving it when the grant is revoked", async () => {
+    let username: string | null = "before";
+    const { sdk, signIn } = await setup(
+      {},
+      {
+        accountScopes: ["account:profile:read"],
+        fetch: accountFetch(() =>
+          username === null
+            ? Response.json({ error: "insufficient_scope" }, { status: 403 })
+            : Response.json({ sub: "demo-user", username, updated_at: null, attributes: [] }),
+        ),
+      },
+    );
+    const session = await signIn();
+    const read = sdk.withAuth(async ({ account }) => Response.json({ username: (await account.getProfile()).username }));
+    expect(await (await read(authenticated(session))).json()).toEqual({ username: "before" });
+    username = "after";
+    expect(await (await read(authenticated(session))).json()).toEqual({ username: "after" });
+    username = null;
+    const denied = await read(authenticated(session));
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("cache-control")).toBe("private, no-store");
+    expect(await denied.json()).toEqual({ error: "insufficient_scope", requestId: expect.any(String) });
+  });
+
   it("allows writes only through same-origin mutations and never retries an MFA challenge", async () => {
     const send = vi.fn((url: URL, init: RequestInit) => {
       expect(url.pathname).toBe("/me/v1/profile");
@@ -465,6 +490,58 @@ describe("My Account", () => {
 });
 
 describe("application policies", () => {
+  it("rotates one grant for concurrent handlers and makes the new session available to another instance", async () => {
+    let refreshes = 0;
+    const { sdk, options, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          if (new URL(request.url).pathname === "/token" && (await request.clone().formData()).get("grant_type") === "refresh_token") {
+            refreshes++;
+          }
+          return fetch(request);
+        },
+      },
+    );
+    const signedIn = await signIn();
+    const route = (instance: typeof sdk) =>
+      instance.withAuth(async ({ getAccessToken }) => {
+        await getAccessToken();
+        return new Response(null, { status: 204 });
+      });
+    const first = route(sdk);
+    const responses = await Promise.all(Array.from({ length: 4 }, () => first(authenticated(signedIn))));
+    expect(responses.map((response) => response.status)).toEqual([204, 204, 204, 204]);
+    expect(refreshes).toBe(1);
+    const second = route(createSigilen(options));
+    expect((await second(authenticated(signedIn))).status).toBe(204);
+    expect(refreshes).toBe(1);
+  });
+
+  it("shares browser logout across instances without ending a separate sign-in", async () => {
+    const { sdk, options, signIn } = await setup(
+      {},
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+      },
+    );
+    const other = createSigilen(options);
+    const first = await signIn();
+    const second = await signIn();
+    expect(await other.getSession(authenticated(first))).not.toBeNull();
+    const logout = await other.handlers.POST(
+      new Request(`${baseUrl}/api/auth/logout`, {
+        method: "POST",
+        headers: { origin: baseUrl, cookie: cookie(first) },
+      }),
+    );
+    expect(logout.status).toBe(302);
+    expect(await sdk.getSession(authenticated(first))).toBeNull();
+    expect(await sdk.getSession(authenticated(second))).not.toBeNull();
+  });
+
   it("enforces organization and role on the server", async () => {
     const { sdk, signIn } = await setup();
     const signedIn = await signIn();
@@ -491,17 +568,20 @@ describe("application policies", () => {
     expect(() => createSigilen({ ...options, baseUrl: `${baseUrl}/subpath` })).toThrow("origin");
   });
 
-  it("requires a signed back-channel event before clearing a stored session", async () => {
-    const { sdk, signIn, logoutToken } = await setup(
+  it("applies signed back-channel logout to every shared session after a retryable store outage", async () => {
+    const store = new MemorySessionStore();
+    const { sdk, options, signIn, logoutToken } = await setup(
       {},
       {
-        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        session: { secret: crypto.randomUUID(), store },
         backchannelLogout: true,
       },
     );
+    const receiver = createSigilen(options);
     const session = await signIn();
+    const second = await signIn();
     const submit = (value: string) =>
-      sdk.handlers.POST(
+      receiver.handlers.POST(
         new Request(`${baseUrl}/api/auth/backchannel-logout`, {
           method: "POST",
           body: new URLSearchParams({ logout_token: value }),
@@ -509,7 +589,15 @@ describe("application policies", () => {
       );
     expect((await submit("invalid")).status).toBe(400);
     expect(await sdk.getSession(authenticated(session))).not.toBeNull();
-    expect((await submit(await logoutToken())).status).toBe(200);
+    const event = await logoutToken();
+    vi.spyOn(store, "deleteBy").mockRejectedValueOnce(new Error("fixture outage"));
+    const unavailable = await submit(event);
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.text()).not.toContain("fixture outage");
+    expect(await sdk.getSession(authenticated(session))).not.toBeNull();
+    expect((await submit(event)).status).toBe(200);
     expect(await sdk.getSession(authenticated(session))).toBeNull();
+    expect(await sdk.getSession(authenticated(second))).toBeNull();
+    expect((await submit(event)).status).toBe(400);
   });
 });

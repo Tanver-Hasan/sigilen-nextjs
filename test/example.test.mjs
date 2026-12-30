@@ -32,7 +32,14 @@ test("the local example protects the page and API across login and logout", asyn
   });
   await page.goto("/");
   await page.getByText("Local test issuer").waitFor();
-  assert.equal((await page.request.get("/api/account")).status(), 401);
+  async function accountResponse(status) {
+    const response = await page.request.get("/api/account", { maxRedirects: 0 });
+    assert.equal(response.status(), status);
+    assert.match(response.headers()["cache-control"] ?? "", /\bprivate\b/i);
+    assert.match(response.headers()["cache-control"] ?? "", /\bno-store\b/i);
+    return response.json();
+  }
+  assert.equal((await accountResponse(401)).error, "login_required");
 
   const send = page.getByRole("button", { name: "Send request" });
   await send.click();
@@ -50,6 +57,7 @@ test("the local example protects the page and API across login and logout", asyn
   await page.getByRole("link", { name: "My Account" }).click();
   await page.setViewportSize({ width: 360, height: 740 });
   await page.getByRole("heading", { name: "My Account" }).waitFor();
+  assert.deepEqual(await accountResponse(200), { username: "alex", updatedAt: null, sessionCount: 0 });
   await send.click();
   await page.locator("output").getByText("200").waitFor();
   assert.match(await page.locator("output").innerText(), /"username": "alex"/);
@@ -61,7 +69,7 @@ test("the local example protects the page and API across login and logout", asyn
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("heading", { name: "Signed out" }).waitFor();
   assert.equal((await page.request.get("/api/me")).status(), 401);
-  assert.equal((await page.request.get("/api/account")).status(), 401);
+  assert.equal((await accountResponse(401)).error, "login_required");
 
   await page.setViewportSize({ width: 360, height: 740 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

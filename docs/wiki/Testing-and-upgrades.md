@@ -17,6 +17,7 @@ pnpm exec playwright install chromium
 | `pnpm test:e2e` | The production Next.js sample with a simulated issuer |
 | `pnpm test:package` | Packed runtime, declarations, public entries and the exclusion of demo/test files |
 | `pnpm test:tenant` | A running example against a configured test tenant; without account scopes expects an account API denial |
+| `pnpm check:staging` | Local validation of test settings only, without launching a browser or making requests |
 | `pnpm test:staging` | An HTTPS issuer, granted profile and session reads, correct test username and a session count |
 
 The [candidate CI run](https://github.com/Tanver-Hasan/sigilen-nextjs/actions/runs/52797699940) passed the `pnpm check` matrix on Node.js 22, 24 and 26. These jobs use test fixtures, not a customer tenant. The [readiness report](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/c06f67cf2c1fc788ca1e9b7d16a3d447e68b9054/READINESS.md) describes the local tenant checks and outstanding staging work.
@@ -27,7 +28,7 @@ The [candidate CI run](https://github.com/Tanver-Hasan/sigilen-nextjs/actions/ru
 
 1. Register the app as described in [Configuration](Configuration.md). Enable the two [My Account](My-Account.md) read scopes in the tenant and `example/.env.local`.
 2. Start the example with `pnpm dev` or `pnpm build:example` followed by `pnpm --dir example start`. The base URL must match the running app.
-3. For `pnpm test:staging`, supply the following in the test process environment or the SDK root's ignored `.env.staging.local`. The test user credentials belong only to the test process.
+3. Run `cp -n .env.staging.example .env.staging.local` at the SDK root. Edit the ignored `.env.staging.local` or supply the following in the test process environment. The test user credentials belong only to the test process.
 
 ```dotenv
 SIGILEN_BASE_URL=http://127.0.0.1:3000
@@ -37,7 +38,8 @@ SIGILEN_TEST_USERNAME=DISPOSABLE_TEST_USERNAME
 SIGILEN_TEST_PASSWORD=DISPOSABLE_TEST_PASSWORD
 ```
 
-4. Run `pnpm test:staging` in a second terminal. Expect anonymous denial, hosted sign-in, a protected page, a profile matching the fixture, a session count, the hosted security page, logout and renewed denial.
+4. Run `pnpm check:staging` in a second terminal. Resolve any missing settings. This command does not verify connectivity or grants.
+5. Run `pnpm test:staging`. Expect anonymous denial, hosted sign-in, a protected page, a profile matching the fixture, a session count, the hosted security page, logout and renewed denial. API responses must include `Cache-Control: private, no-store` and must not redirect.
 
 `pnpm test:tenant` reads the shell environment, not `.env.staging.local` automatically. A successful no-grant test is **not** a successful staging verification. Do not commit test credentials.
 

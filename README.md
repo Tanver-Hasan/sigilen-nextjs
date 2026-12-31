@@ -1,6 +1,6 @@
 # @sigilen/nextjs
 
-Open source under the [MIT License](LICENSE).
+Open source under the [MIT License](LICENSE). See the [security policy](SECURITY.md) for private reporting and incident guidance.
 
 [SDK Wiki](https://github.com/Tanver-Hasan/sigilen-nextjs/wiki) | [Quickstart](docs/wiki/Quickstart.md) | [API reference](docs/wiki/API-reference.md) | [My Account (alpha.1)](docs/wiki/My-Account.md) | [Troubleshooting](docs/wiki/Troubleshooting.md)
 
@@ -24,6 +24,13 @@ Open **http://127.0.0.1:3000** (not `localhost`). Send a request while signed ou
 1. Register a confidential Web Application with `client_secret_basic` and scopes `openid profile email`. Use **`http://127.0.0.1:3000/api/auth/callback`** as the exact OAuth redirect URI. Register **`http://127.0.0.1:3000/`** as both an additional redirect URI for hosted My Account and a post-logout redirect URI.
 2. Copy `example/.env.example` to `example/.env.local`. Fill in the issuer, client ID, client secret and a fresh session secret (`openssl rand -hex 32`). Do not reuse session secrets across issuers, clients or deployments. Never use `NEXT_PUBLIC_` for secrets.
 3. Stop demo mode, run `pnpm dev`, and visit the registered origin. Sign in or create an account if your tenant permits signup. Use HTTPS and update both registered URLs for production. Keep authorization query strings and cookies out of access logs.
+
+### Deployment safeguards
+
+- Generate a separate random session secret for each application, issuer and environment. Do not use the OAuth client credential as a session key. Every key in a rotation list must be distinct and nonblank. Changing a key without overlap can sign users out.
+- Use positive whole seconds for `session.rollingSeconds` and `session.absoluteSeconds`. Keep the defaults unless your application's policy calls for different lifetimes.
+- Register organization restrictions with a nonblank, server-selected `organizationId` and optional nonblank `role`. `withAuth` binds those values when the handler is created. Check current authorization for the requested resource separately.
+- Request only the account scopes you need. Keep keys, tokens, callback queries and private account data out of logs, telemetry and client responses.
 
 ## Add to another App Router app
 
@@ -181,6 +188,8 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 ```
 
 `pnpm test:e2e` builds the example and manages its own loopback server on port 3217. No second terminal is required.
+
+`pnpm test:package` compares two local packs, prints their SHA-256 digest and checks the package contents, runtime dependency sources and install hooks. It uses temporary output. Run `pnpm pack` separately for a fresh installable archive. Compare checksums only for the same revision and toolchain; a checksum alone does not establish provenance.
 
 `pnpm test:replicas` builds a separate production fixture and checks two Next.js processes behind a local HTTPS proxy with shared SQLite and a strict single-use test issuer. It requires Node 22.13+ with `node:sqlite`, OpenSSL with `-addext`, and free ports 3278 and 3279. It does not connect to staging.
 

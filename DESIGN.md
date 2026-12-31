@@ -28,4 +28,6 @@ The optional `/postgres` entry point binds the application pool's checked-out co
 
 Session telemetry uses the adapter's existing storage boundary. Store calls and the enclosing transaction report separately so a failed commit remains visible after successful reads or writes. Only fixed operation and outcome labels and a monotonic duration leave this boundary. Observer failures must not interrupt a completed issuer exchange before persistence. The app owns aggregation, export, alerting and exporter health; `onError` remains a response customization hook, not an observer.
 
+The Next.js adapter validates shared session policy in both explicit and lazy configuration. It rejects duplicate rotation entries and direct reuse of a string client credential without logging or rewriting secrets. This cannot establish randomness or detect reuse across applications. The core remains responsible for protocol validation, session encryption and key length. Organization rules are copied when the handler is registered so the initial check and a coordinated token read apply the same requirement.
+
 This release intentionally does not cover Pages Router, Edge, background renewal or browser-only auth flows. See `READINESS.md` for remaining release gates.

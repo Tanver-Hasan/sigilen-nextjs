@@ -516,6 +516,61 @@ describe("My Account", () => {
 });
 
 describe("application policies", () => {
+  it("SV-07/09 requires distinct, nonblank rotation keys separate from client credentials", async () => {
+    const { options } = await setup();
+    const key = crypto.randomUUID();
+    const clientSecret = crypto.randomUUID();
+    const clientAuth = { method: "client_secret_basic" as const, clientSecret };
+    for (const secret of [clientSecret, [], [key, clientSecret], [key, key], [key, " ".repeat(32)]]) {
+      expect(() => createSigilen({ ...options, clientAuth, session: { secret } })).toThrow(
+        /^Use distinct, nonblank session secrets separate from client credentials\.$/,
+      );
+    }
+    expect(() => createSigilen({ ...options, clientAuth, session: { secret: [key, crypto.randomUUID()] } })).not.toThrow();
+  });
+
+  it("SV-07/09 applies the same key policy to lazy environment configuration", () => {
+    const secret = crypto.randomUUID();
+    vi.stubEnv("SIGILEN_BASE_URL", baseUrl);
+    vi.stubEnv("SIGILEN_ISSUER", "https://issuer.example.test");
+    vi.stubEnv("SIGILEN_CLIENT_ID", "web");
+    vi.stubEnv("SIGILEN_CLIENT_SECRET", secret);
+    vi.stubEnv("SIGILEN_SESSION_SECRET", secret);
+    vi.stubEnv("SIGILEN_ACCOUNT_SCOPES", "");
+    try {
+      const sdk = createSigilen();
+      expect(() => sdk.accountUrl()).toThrow("separate from client credentials");
+      vi.stubEnv("SIGILEN_SESSION_SECRET", crypto.randomUUID());
+      expect(new URL(sdk.accountUrl()).origin).toBe("https://issuer.example.test");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("SV-07 requires session lifetimes in positive whole seconds", async () => {
+    const { options } = await setup();
+    for (const field of ["rollingSeconds", "absoluteSeconds"]) {
+      for (const seconds of [0, -1, 1.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(() => createSigilen({ ...options, session: { ...options.session, [field]: seconds } })).toThrow(TypeError);
+      }
+    }
+  });
+
+  it("SV-14 registers only explicit nonblank organization requirements and preserves the selected role", async () => {
+    const { sdk, signIn } = await setup();
+    const handler = vi.fn(() => new Response(null, { status: 204 }));
+    expect(() => sdk.withAuth(handler, { organizationId: " " })).toThrow(TypeError);
+    expect(() => sdk.withAuth(handler, { organizationId: "org_demo", role: "" })).toThrow(TypeError);
+    const requirement = { organizationId: "org_demo", role: "admin" };
+    const adminRoute = sdk.withAuth(handler, requirement);
+    requirement.role = "member";
+    const session = await signIn();
+    expect((await adminRoute(authenticated(session))).status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
+    const memberRoute = sdk.withAuth(handler, { organizationId: "org_demo" });
+    expect((await memberRoute(authenticated(session))).status).toBe(204);
+  });
+
   it("SV-09/16 reports only bounded storage metrics through failure and recovery", async () => {
     const store = new MemorySessionStore();
     const onSessionMetric = vi.fn<(metric: SessionMetric) => void>();

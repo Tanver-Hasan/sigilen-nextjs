@@ -135,7 +135,25 @@ function protectedStore(store: SessionStore, observe: SigilenOptions["onSessionM
   return wrapped;
 }
 
+function validateSessionPolicy({ session, clientAuth }: SigilenOptions) {
+  const keys = typeof session.secret === "string" ? [session.secret] : session.secret;
+  const credential = clientAuth.method === "client_secret_basic" ? clientAuth.clientSecret : clientAuth.privateKey;
+  if (
+    !keys.length ||
+    new Set(keys).size !== keys.length ||
+    keys.some((key) => typeof key !== "string" || !key.trim() || key === credential)
+  ) {
+    throw new TypeError("Use distinct, nonblank session secrets separate from client credentials.");
+  }
+  for (const seconds of [session.rollingSeconds, session.absoluteSeconds]) {
+    if (seconds !== undefined && (!Number.isSafeInteger(seconds) || seconds <= 0)) {
+      throw new TypeError("Session lifetimes must be positive whole seconds.");
+    }
+  }
+}
+
 function configure(options: SigilenOptions) {
+  validateSessionPolicy(options);
   const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, onSessionMetric, onEvent, ...config } = options;
   if (sessionTransaction !== undefined && (!config.session.store || typeof sessionTransaction !== "function")) {
     throw new TypeError("sessionTransaction requires a function and a shared session store");
@@ -168,7 +186,18 @@ function configure(options: SigilenOptions) {
   return { server, login, origin, scopes, transaction, coordinated: !!sessionTransaction };
 }
 
-function permits(session: Session, organization?: { organizationId: string; role?: string }) {
+type OrganizationRequirement = { organizationId: string; role?: string };
+
+function organizationPolicy(requirement?: OrganizationRequirement): OrganizationRequirement | undefined {
+  if (requirement === undefined) return undefined;
+  const { organizationId, role } = requirement;
+  if (!organizationId?.trim() || (role !== undefined && !role.trim())) {
+    throw new TypeError("An organization guard requires a nonblank organizationId and, if provided, a nonblank role.");
+  }
+  return role === undefined ? { organizationId } : { organizationId, role };
+}
+
+function permits(session: Session, organization?: OrganizationRequirement) {
   return (
     !organization ||
     (session.organization?.id === organization.organizationId &&
@@ -253,8 +282,10 @@ export function createSigilen(options?: SigilenOptions) {
 
   function withAuth(
     handler: (context: ProtectedContext, request: Request) => Response | Promise<Response>,
-    organization?: { organizationId: string; role?: string },
+    requirement?: OrganizationRequirement,
   ) {
+    // Bind the policy at registration, including the recheck after waiting for the session lock.
+    const organization = organizationPolicy(requirement);
     return async (request: Request): Promise<Response> => {
       const { server, origin, scopes, transaction, coordinated } = config();
       if (!["GET", "HEAD"].includes(request.method) && request.headers.get("origin") !== origin) {

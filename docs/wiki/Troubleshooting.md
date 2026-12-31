@@ -35,4 +35,4 @@ The hosted portal uses an issuer browser session. Direct API calls require a sep
 
 ## Still stuck?
 
-Reproduce with [the demo](Quickstart.md) to separate an app integration issue from a tenant configuration issue. For non-sensitive bugs, [open an issue](https://github.com/Tanver-Hasan/sigilen-nextjs/issues) with a minimal reproduction, expected behavior and redacted diagnostics.
+Reproduce with [the demo](Quickstart.md) to separate an app integration issue from a tenant configuration issue. For non-sensitive bugs, [open an issue](https://github.com/Tanver-Hasan/sigilen-nextjs/issues) with a minimal reproduction, expected behavior and redacted diagnostics. For security reports, use the [private reporting instructions](https://github.com/Tanver-Hasan/sigilen-nextjs/security) instead. If private reporting is unavailable, request a private contact without including any details.

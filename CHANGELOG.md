@@ -2,6 +2,9 @@
 
 ## 0.1.0-alpha.1 (unreleased)
 
+- Reject blank or duplicate session keys, reuse of a string client credential as a session key, and lifetimes that are not positive whole seconds. Check all keys before rolling out this change.
+- Bind the organization and optional role when registering a protected handler. Blank requirements now throw at registration.
+- Include `SECURITY.md` in the package and compare consecutive local packs during verification. Use `pnpm pack` to retain a tarball.
 - Add optional `onSessionMetric` timings for shared stores and transactions. Exceptions and rejected promises from `onEvent` and `onSessionMetric` no longer disrupt authentication. Do not use observers for access control.
 - Add an optional Node.js PostgreSQL store and schema for shared sessions, coordinated refresh and back-channel logout. Applications supply the pool.
 - Report storage outages as private `503` responses in the default callback, protected API and logout handlers without returning driver details.

@@ -119,7 +119,9 @@ On Node 26.14.0, `pnpm check` passed 70 SDK tests, three staging configuration t
 
 `pnpm test:replicas` passed with shared SQLite, different primary session keys on the two processes, one strict rotation, browser logout and signed back-channel logout of two independent sessions. The test checks private non-cacheable responses and the no-referrer policy through the TLS proxy.
 
-`pnpm test:postgres` uses a fresh PostgreSQL service, not the deployment database. Its contract checks and two-process run must pass separately from SQLite. Neither a disposable service nor the local key rollover test establishes production failover, capacity or deployment approval. The staging preflight still lacks the application and issuer origins, disposable user and both read scopes.
+[GitHub Actions on `7be9cd2`](https://github.com/Tanver-Hasan/sigilen-nextjs/actions/runs/52871572007) passed `pnpm check`, `pnpm test:replicas` and `pnpm test:postgres` on Node 22, 24 and 26. Each job used a fresh PostgreSQL 17 service. The PostgreSQL checks verified row locking from a second connection, rollback, expiry, issuer and client isolation, and logout by session ID or subject. The HTTPS replica flow passed on PostgreSQL as well as SQLite.
+
+Neither a disposable service nor the local key rollover test establishes production failover, capacity or deployment approval. The staging preflight still lacks the application and issuer origins, disposable user and both read scopes.
 
 ## Release gates
 

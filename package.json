@@ -7,7 +7,6 @@
     "type": "git",
     "url": "git+https://github.com/Tanver-Hasan/sigilen-nextjs.git"
   },
-  "packageManager": "pnpm@12.31.0",
   "files": [
     "dist",
     "LICENSE",
@@ -57,5 +56,6 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

@@ -89,5 +89,16 @@ export function requestAccount(
       };
     },
   });
-  return api;
+  return {
+    ...api,
+    async unlinkIdentity(identityId) {
+      await api.unlinkIdentity(identityId);
+      // The tenant ends all sign-ins because any one could have used the removed identity.
+      sessionEnded();
+    },
+    async revokeConsent(target) {
+      await api.revokeConsent(target);
+      if (target.trim() === clientId) sessionEnded();
+    },
+  };
 }

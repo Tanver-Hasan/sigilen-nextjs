@@ -102,7 +102,8 @@ The shared client exposes `startPasskey()` and `verifyPasskey(input)`, but Sigil
 
 - Define a separate same-origin mutation handler for each operation. Validate the exact fields and require confirmation for destructive actions. Do not accept a method name from the browser and dispatch it dynamically.
 - Keep credentials, recovery codes, enrollment secrets and data exports out of session snapshots and logs. Use the dedicated verification flows for email and phone changes.
-- On `401 insufficient_user_authentication`, direct the user to the hosted flow or a fresh sign-in meeting tenant policy. Do not automatically repeat a mutation. A successful direct password change or account deletion clears the current app session.
+- On `401 insufficient_user_authentication`, direct the user to the hosted flow or a fresh sign-in meeting tenant policy. Do not automatically repeat a mutation. A recovery code can restore access without satisfying a mandatory AAL2 policy.
+- Successful `changePassword`, `deleteAccount`, `unlinkIdentity` and `revokeConsent` for this client clear the current app session. Return immediately and prompt for sign-in. Revoking a different client's consent leaves this session intact.
 - A `403` may mean the scope is missing from configuration, the grant or the current token. See [Troubleshooting](Troubleshooting.md).
 
 **Verification limit:** The bundled demo uses simulated account data. Live profile and session reads still require [staging verification](Testing-and-upgrades.md). The pinned client does not cover every tenant feature, including delegation, push factor management and app passwords.

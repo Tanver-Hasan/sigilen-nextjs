@@ -123,7 +123,7 @@ Use a separate, same-origin mutation handler for each change. Validate inputs an
 
 **Passkeys:** For a Next.js web client, link to `sigilen.accountUrl("passkey")` for enrollment or `sigilen.accountUrl("security")` for management. `account.passkeyEndpoints()` discovers the hosted URLs. Sigilen reserves the direct `startPasskey` and `verifyPasskey` APIs for registered native applications.
 
-The server adapter supports bearer grants, not a DPoP-only or mTLS-bound resource. An account response requiring stronger authentication returns `401 insufficient_user_authentication`: take the user to the hosted flow or start a fresh sign-in with the appropriate policy. Never automatically repeat a mutation. Successful direct password changes and account deletion clear the app session.
+The server adapter supports bearer grants, not a DPoP-only or mTLS-bound resource. An account response requiring stronger authentication returns `401 insufficient_user_authentication`: take the user to the hosted flow or start a fresh sign-in with the appropriate policy. Never automatically repeat a mutation. Successful direct password changes, identity unlinking, account deletion and revoking consent for **this client** clear the app session. Revoking another client's consent does not sign this app out.
 
 ## Organizations and logout
 
@@ -140,6 +140,8 @@ Missing membership, wrong organization or missing role returns `403` before the 
 
 For OIDC back-channel logout, supply `backchannelLogout: true` and `session: { secret, store }` with a shared, persistent `SessionStore` implementing `deleteBy`. Scope the store to one issuer and client. Register `POST /api/auth/backchannel-logout` on the application origin. The server SDK validates the signed event; it is not a browser logout form. Cookie-only sessions cannot be centrally revoked. Do not use an in-memory store in production.
 
+For multiple replicas, shared storage alone does not serialize refresh-token rotation. Supply the top-level `sessionTransaction` option alongside `session.store` to run each session operation under your store's exclusive lock. The store must lock before reading the session, keep the lock through any writes, and release it only after commit. Run the supplied callback exactly once; never automatically retry a transaction containing an issuer request. Without this option refresh coordination is process-local. See [Deployment and sessions](docs/wiki/Deployment-and-sessions.md) for the full contract.
+
 ## Checks
 
 ```sh
@@ -148,6 +150,10 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 ```
 
 `pnpm test:e2e` builds the example and manages its own loopback server on port 3217. No second terminal is required.
+
+`pnpm test:replicas` builds a separate production fixture and checks two Next.js processes behind a local HTTPS proxy with shared SQLite and a strict single-use test issuer. It requires Node 22.13+ with `node:sqlite`, OpenSSL with `-addext`, and free ports 3278 and 3279. It does not connect to staging.
+
+`pnpm test:local` is a maintainer-only mutation suite. Set `SIGILEN_LOCAL_FIXTURE` to the absolute path of the trusted Sigilen test fixture module. It runs code from that file, not an issuer URL. It creates and deletes disposable local accounts and uses simulated email and SMS. Never point it at a deployed service. It is separate from `pnpm check`.
 
 `pnpm test:tenant` is separate. Run the configured example, then provide `SIGILEN_BASE_URL`, `SIGILEN_ISSUER`, `SIGILEN_TEST_USERNAME`, `SIGILEN_TEST_PASSWORD` and the same optional `SIGILEN_ACCOUNT_SCOPES` in the test process environment. Use a disposable test user with standard hosted username/password login and no interactive consent or MFA step. Keep credentials out of commands, source and logs. When profile read is enabled the test requires a successful matching account response; without it the test requires `403`. Do not run against customer accounts.
 

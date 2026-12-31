@@ -314,6 +314,31 @@ describe("My Account", () => {
     expect(await sdk.getSession(authenticated(session))).toBeNull();
   });
 
+  it.each(["unlink", "self", "other", "failure"])(
+    "only clears local access for successful disconnects affecting this client: %s",
+    async (operation) => {
+      const { sdk, signIn, options } = await setup(
+        {},
+        {
+          session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+          accountScopes: ["account:identities:manage", "account:consents:manage"],
+          fetch: accountFetch(() => new Response(null, { status: operation === "failure" ? 409 : 204 })),
+        },
+      );
+      const signedIn = await signIn();
+      const end = operation === "unlink" || operation === "self";
+      const route = sdk.withAuth(async ({ account }) => {
+        if (operation === "unlink") await account.unlinkIdentity("secondary");
+        else await account.revokeConsent(operation === "other" ? "second-client" : options.clientId);
+        return new Response(null, { status: 204 });
+      });
+      const response = await route(authenticated(signedIn, "POST"));
+      expect(response.status).toBe(operation === "failure" ? 400 : 204);
+      expect(response.headers.get("set-cookie")?.includes("Max-Age=0") ?? false).toBe(end);
+      expect((await sdk.getSession(authenticated(signedIn))) === null).toBe(end);
+    },
+  );
+
   it("does not read or mutate the second tenant with the first tenant's session", async () => {
     const first = await setup();
     const second = await setup({}, { session: first.options.session, accountScopes: ["account:sessions:read", "account:sessions:manage"] });
@@ -490,6 +515,105 @@ describe("My Account", () => {
 });
 
 describe("application policies", () => {
+  it("serializes rotation across replicas and re-reads the stored grant after waiting", async () => {
+    let queue = Promise.resolve();
+    let transactions = 0;
+    let refreshes = 0;
+    function sessionTransaction<T>(work: () => Promise<T>): Promise<T> {
+      transactions++;
+      const result = queue.then(work);
+      queue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    }
+    const { sdk, options, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        sessionTransaction,
+        onEvent: (e) => {
+          if (e.event === "token_refreshed") refreshes++;
+        },
+      },
+    );
+    const login = await signIn();
+    const peer = createSigilen(options);
+    let arrived = 0;
+    let release = () => {};
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const call = (instance: typeof sdk) =>
+      instance.withAuth(async ({ getAccessToken }) => {
+        if (++arrived === 2) release();
+        await barrier;
+        await getAccessToken();
+        return new Response(null, { status: 204 });
+      })(authenticated(login));
+    const results = await Promise.all([call(sdk), call(peer)]);
+    expect(results.map((x) => x.status)).toEqual([204, 204]);
+    expect(transactions).toBeGreaterThan(0);
+    expect(refreshes).toBe(1);
+    expect(await peer.getSession(authenticated(login))).not.toBeNull();
+  });
+
+  it("rejects coordinator failure without retrying outside a transaction", async () => {
+    const { options, signIn } = await setup({}, { session: { store: new MemorySessionStore(), secret: crypto.randomUUID() } });
+    const sessionTransaction = vi.fn(async () => {
+      throw Error("database unavailable");
+    });
+    const sdk = createSigilen({ ...options, sessionTransaction });
+    const handler = vi.fn(() => new Response(null, { status: 204 }));
+    const response = await sdk.withAuth(handler)(authenticated(await signIn()));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(handler).not.toHaveBeenCalled();
+    expect(sessionTransaction).toHaveBeenCalledTimes(1);
+    expect(() => createSigilen({ ...options, session: { secret: crypto.randomUUID() }, sessionTransaction })).toThrow("store");
+  });
+
+  it("persists a refused rotation before reporting login_required", async () => {
+    const { sdk, signIn } = await setup(
+      { expiresIn: 1, rejectRefresh: true },
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        sessionTransaction: (work) => work(),
+      },
+    );
+    const login = await signIn();
+    const response = await sdk.withAuth(async ({ getAccessToken }) => {
+      await getAccessToken();
+      return new Response(null, { status: 204 });
+    })(authenticated(login));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await sdk.getSession(authenticated(login))).toBeNull();
+  });
+
+  it("does not refresh a session that another replica has logged out while the handler was running", async () => {
+    const { sdk, options, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        session: { secret: crypto.randomUUID(), store: new MemorySessionStore() },
+        sessionTransaction: (work) => work(),
+      },
+    );
+    const peer = createSigilen(options);
+    const login = await signIn();
+    const response = await sdk.withAuth(async ({ getAccessToken }) => {
+      const logout = await peer.handlers.POST(
+        new Request(`${baseUrl}/api/auth/logout`, { method: "POST", headers: { cookie: cookie(login), origin: baseUrl } }),
+      );
+      expect(logout.status).toBe(302);
+      await getAccessToken();
+      return new Response(null, { status: 204 });
+    })(authenticated(login));
+    expect(response.status).toBe(401);
+    expect(await peer.getSession(authenticated(login))).toBeNull();
+  });
+
   it("rotates one grant for concurrent handlers and makes the new session available to another instance", async () => {
     let refreshes = 0;
     const { sdk, options, signIn } = await setup(

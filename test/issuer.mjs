@@ -12,6 +12,7 @@ export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = f
   const callback = `${baseUrl}/api/auth/callback`;
   const codes = new Map();
   const refreshScopes = new Map();
+  let refreshRequests = 0;
   const server = createServer((req, res) => {
     res.setHeader("cache-control", "no-store");
     function json(status, data) {
@@ -75,6 +76,7 @@ export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = f
       for await (const chunk of req) body += chunk;
       const form = new URLSearchParams(body);
       if (form.get("grant_type") === "refresh_token") {
+        refreshRequests++;
         const refresh = form.get("refresh_token");
         const scope = refreshScopes.get(refresh);
         if (rejectRefresh || !scope) return json(400, { error: "invalid_grant" });
@@ -126,6 +128,7 @@ export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = f
   const issuer = `http://127.0.0.1:${server.address().port}`;
   return {
     issuer,
+    refreshRequests: () => refreshRequests,
     clientId,
     clientSecret,
     baseUrl,

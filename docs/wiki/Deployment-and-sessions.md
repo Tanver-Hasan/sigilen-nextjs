@@ -29,6 +29,17 @@ Implement these methods on your store and supply it as `session.store` in [expli
 
 Use persistent shared storage with expiration and restricted access. Never keep production sessions solely in an in-memory development store.
 
+### Coordinating multiple replicas
+
+**Alpha.1 candidate:** configure `sessionTransaction` alongside `session: { secret, store }`. Its signature is `<T>(work: () => Promise<T>) => Promise<T>`. This is a store integration point, not a distributed lock supplied by the SDK.
+
+1. Begin an exclusive transaction and bind the store methods to its connection for the duration of `work`. For example, a PostgreSQL store can use request-local transaction context and lock the session row on `get` with `SELECT ... FOR UPDATE`. Every replica must use the same lock and namespace.
+2. Invoke `work()` exactly once. The SDK reads the session again before obtaining an access token, so it can see a rotation or logout that occurred while waiting. It does not hold the lock across the application handler.
+3. Commit before resolving with the result. On storage failure, roll back and reject. Do not retry `work`, including through a database driver's automatic retry mode: the issuer may have accepted the rotation already. A new sign-in may be necessary.
+4. Bound lock waits and keep the transaction alive through the issuer round trip. Ordinary store operations, including callback creation and back-channel `deleteBy`, must still work outside the callback and respect active locks. Test logout, concurrent refresh, storage outages and crash recovery against the actual store.
+
+With no `sessionTransaction`, the SDK deduplicates refreshes only within one server instance. A shared session table without coordination is not sufficient. The local SQLite test serializes every writer, so it demonstrates correctness for that fixture, not production throughput or multi-host durability.
+
 ## Signed back-channel logout
 
 **Alpha.1 only.** To let the issuer invalidate application sessions without a browser visit:

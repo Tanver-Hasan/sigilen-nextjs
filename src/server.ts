@@ -31,6 +31,8 @@ export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
   login?: Omit<LoginOptions, "screen" | "returnTo">;
   accountScopes?: readonly AccountScope[];
   backchannelLogout?: boolean;
+  /** Run once with exclusive store access from the first session read through persistence. Never retry work. */
+  sessionTransaction?: <T>(work: () => Promise<T>) => Promise<T>;
 };
 
 export interface ProtectedContext {
@@ -74,7 +76,10 @@ function privateResponse(response: Response) {
 }
 
 function configure(options: SigilenOptions) {
-  const { login, accountScopes: requested = [], backchannelLogout, ...config } = options;
+  const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, ...config } = options;
+  if (sessionTransaction !== undefined && (!config.session.store || typeof sessionTransaction !== "function")) {
+    throw new TypeError("sessionTransaction requires a function and a shared session store");
+  }
   const scopes = accountScopes(requested);
   const scope = config.scope ?? "openid profile email";
   const resources = new Set(config.resources);
@@ -92,7 +97,23 @@ function configure(options: SigilenOptions) {
   if (logout.origin !== origin || logout.username || logout.password || logout.hash) {
     throw new TypeError("postLogoutRedirectUri must stay on the application origin");
   }
-  return { server, login, origin, scopes };
+  async function transaction<T>(work: () => Promise<T>): Promise<T> {
+    if (!sessionTransaction) return work();
+    try {
+      return await sessionTransaction(work);
+    } catch {
+      throw new SigilenServerError("service_unavailable", 503, "Session storage unavailable.");
+    }
+  }
+  return { server, login, origin, scopes, transaction, coordinated: !!sessionTransaction };
+}
+
+function permits(session: Session, organization?: { organizationId: string; role?: string }) {
+  return (
+    !organization ||
+    (session.organization?.id === organization.organizationId &&
+      (organization.role === undefined || session.organization.roles.includes(organization.role)))
+  );
 }
 
 function authFailure(error: unknown) {
@@ -128,7 +149,7 @@ export function createSigilen(options?: SigilenOptions) {
   }
 
   async function handle(request: Request): Promise<Response> {
-    const { server, origin, login } = config();
+    const { server, origin, login, transaction } = config();
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === server.options.routes.backchannelLogout) {
       return request.method === "POST" ? server.backchannelLogout(request) : failure(405, "method_not_allowed");
@@ -136,7 +157,7 @@ export function createSigilen(options?: SigilenOptions) {
     if (pathname === routes.logout) {
       if (request.method !== "POST") return failure(405, "method_not_allowed");
       if (request.headers.get("origin") !== origin) return failure(403, "forbidden");
-      return server.logout(request, { returnTo: server.options.postLogoutRedirectUri });
+      return transaction(() => server.logout(request, { returnTo: server.options.postLogoutRedirectUri }));
     }
     if (request.method !== "GET") return failure(405, "method_not_allowed");
     if (pathname === routes.login || pathname === routes.signup) {
@@ -151,7 +172,7 @@ export function createSigilen(options?: SigilenOptions) {
   }
 
   async function route(request: Request) {
-    const response = await handle(request);
+    const response = await handle(request).catch(authFailure);
     return privateResponse(new Response(response.body, response));
   }
 
@@ -159,9 +180,9 @@ export function createSigilen(options?: SigilenOptions) {
   async function getSession(request?: Request): Promise<Session | null> {
     // Signal dynamic rendering before reading runtime-only configuration.
     const source = request?.headers ?? (await headers());
-    const { server, origin } = config();
+    const { server, origin, transaction } = config();
     const input = request ?? new Request(origin, { headers: { cookie: source.get("cookie") ?? "" } });
-    return snapshot(await server.forRequest(input), server.options.issuer);
+    return snapshot(await transaction(() => server.forRequest(input)), server.options.issuer);
   }
 
   async function requireSession(returnTo = "/"): Promise<Session> {
@@ -175,24 +196,49 @@ export function createSigilen(options?: SigilenOptions) {
     organization?: { organizationId: string; role?: string },
   ) {
     return async (request: Request): Promise<Response> => {
-      const { server, origin, scopes } = config();
+      const { server, origin, scopes, transaction, coordinated } = config();
       if (!["GET", "HEAD"].includes(request.method) && request.headers.get("origin") !== origin) {
         return privateResponse(failure(403, "forbidden"));
       }
-      const auth = await server.forRequest(request);
+      let auth: RequestAuth;
+      try {
+        auth = await transaction(() => server.forRequest(request));
+      } catch (error) {
+        return privateResponse(authFailure(error));
+      }
       const session = snapshot(auth, server.options.issuer);
       const commit = (response: Response) => privateResponse(auth.commit(response));
       if (!session) return commit(failure(401, "login_required"));
-      if (
-        organization &&
-        (!session.organization ||
-          session.organization.id !== organization.organizationId ||
-          (organization.role !== undefined && !session.organization.roles.includes(organization.role)))
-      ) {
+      if (!permits(session, organization)) {
         return commit(failure(403, "forbidden"));
       }
       let ended = false;
-      const getAccessToken = checkedToken(auth);
+      const token = checkedToken(auth);
+      const sessionRequest = coordinated ? new Request(origin, { headers: { cookie: request.headers.get("cookie") ?? "" } }) : request;
+      const getAccessToken: RequestAuth["getAccessToken"] = async (options) => {
+        if (ended) throw new SigilenServerError("login_required", 401, "Sign in again.");
+        if (!coordinated) return token(options);
+        // Never hold the lock across application code. Another replica may have rotated
+        // or deleted the session since the handler began, so read again under the lock.
+        const outcome = await transaction(async () => {
+          const current = await server.forRequest(sessionRequest);
+          const latest = snapshot(current, server.options.issuer);
+          try {
+            if (ended || !latest || latest.user.sub !== session.user.sub) {
+              throw new SigilenServerError("login_required", 401, "Sign in again.");
+            }
+            if (!permits(latest, organization)) throw new SigilenServerError("forbidden", 403, "Access denied.");
+            return { current, token: await checkedToken(current)(options) };
+          } catch (error) {
+            // A refused refresh can delete the session. Commit that deletion before reporting it.
+            if (error instanceof SigilenServerError) return { current, error };
+            throw error;
+          }
+        });
+        if (outcome.current.setCookieHeaders().length) auth = outcome.current;
+        if (outcome.error) throw outcome.error;
+        return outcome.token;
+      };
       const account = requestAccount(server, request, scopes, getAccessToken, () => {
         ended = true;
       });
@@ -204,8 +250,9 @@ export function createSigilen(options?: SigilenOptions) {
         response = ended ? failure(500, "account_request_failed") : authFailure(error);
       }
       if (ended) {
-        // Password changes and account deletion terminate the session. Never commit a pending renewal over the deletion.
-        const logout = await server.logout(request);
+        // Never commit a pending renewal over a session-ending account operation.
+        const logout = await transaction(() => server.logout(sessionRequest)).catch(authFailure);
+        if (logout.status !== 302) return privateResponse(logout);
         const out = new Response(response.body, response);
         for (const value of logout.headers.getSetCookie()) out.headers.append("set-cookie", value);
         return privateResponse(out);

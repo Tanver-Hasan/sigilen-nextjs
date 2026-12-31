@@ -28,6 +28,8 @@
     "lint": "vp lint src test example/app example/auth.ts && vp fmt --config .oxfmtrc.json --check src test example/app example/auth.ts",
     "test:package": "node --test test/package.test.mjs",
     "test:tenant": "node --test test/tenant.test.mjs",
+    "test:local": "vp test run test/local-account.test.mjs --reporter=verbose",
+    "test:replicas": "pnpm build && next build test/replicas && node --test test/replicas.test.mjs",
     "check:staging": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --check-config",
     "test:staging": "node --env-file-if-exists=.env.staging.local --test test/staging.test.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter sigilen-nextjs-example typecheck && pnpm test:package",

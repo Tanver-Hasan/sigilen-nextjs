@@ -22,4 +22,6 @@ Scope: a confidential web client running on Next.js 16 App Router (Node.js), not
 
 The request-scoped My Account adapter reuses `@sigilen/auth` for URLs, methods, payload validation and step-up recognition. It does not create a second sign-in client. Only server code obtains the bearer grant from `@sigilen/server`; hosted pages remain usable without API scopes. Back-channel logout requires a revocable session store. The example tests a read-only projection, not an account management proxy.
 
+`sessionTransaction` is an opt-in boundary for a deployment-owned shared store. The adapter reads the session under the lock because the core can roll it on read. It releases the lock before calling application code, then reads again under the lock when acquiring a token, rechecking subject and organization. This lets a waiting request observe a rotation or logout rather than spending its old grant. On a refused refresh the core can remove the session; the adapter returns that error from the transaction and reports it only after commit. A store failure never triggers an unlocked retry. A transaction cannot make an external token exchange atomic with database persistence.
+
 This release intentionally does not cover Pages Router, Edge, background renewal or browser-only auth flows. See `READINESS.md` for remaining release gates.

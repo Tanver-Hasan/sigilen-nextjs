@@ -12,6 +12,7 @@ Import from `@sigilen/nextjs/server` in Server Components and Route Handlers. Im
 | `withAuth(handler)` | `(request: Request) => Promise<Response>` | Protects an API handler and commits updated cookies |
 | `withAuth(handler, { organizationId, role? })` | Same as above | Alpha.1 only. Rejects a mismatched [organization or role](Organizations.md) before the handler runs |
 | `accountUrl(page?: HostedAccountPage)` | `string` | Alpha.1 only. Builds a [hosted self-service link](My-Account.md) without navigating |
+| `grants()` | `GrantApi` | Server-only service, delegation and [approval operations](Authorization.md). Does not establish a browser session |
 
 ### `SessionMetric` (alpha.1)
 
@@ -24,7 +25,8 @@ The handler signature is `(context: ProtectedContext, request: Request) => Respo
 | Context field | Meaning |
 | --- | --- |
 | `session` | Non-null public snapshot |
-| `getAccessToken({ resource?, scope? }?)` | Resolves to `{ accessToken, tokenType: "Bearer", expiresAt, scope }`. Server-only. Use only for a configured, granted resource |
+| `getAccessToken({ resource?, scope? }?)` | Server-only grant with `accessToken`, `tokenType` (`Bearer` or `DPoP`), `expiresAt`, `scope`, `fetch` and optional `authorizationDetails` |
+| `fetchWithAuth(url, { resource, scope?, ...init })` | Uses a configured resource and the correct token type. See [protected API requests](Protecting-pages-and-APIs.md) |
 | `account` | Alpha.1 only. Request-scoped `ServerAccount`; see [methods and scopes](My-Account.md) |
 
 If a resource requires refresh, the server needs a valid refresh grant. Return a `Response` so updated cookies reach the browser. Do not serialize the context itself.

@@ -66,7 +66,7 @@ export const GET = sigilen.withAuth(async ({ account, session }) => {
 });
 ```
 
-The account client belongs to the current request. Never cache it globally. The adapter uses server-side bearer grants and is not intended for DPoP-only or mTLS-bound accounts.
+The account client belongs to the current request. Never cache it globally. The default is bearer. Configure [native DPoP](Authorization.md) to use proof-bound grants for My Account. The adapter does not implement mTLS.
 
 ## Scope and method reference
 

@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { MemorySessionStore } from "@sigilen/server";
+import { generateKeyPair } from "jose";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, test, vi } from "vite-plus/test";
 import { ACCOUNT_SCOPES, createSigilen } from "../src/server.js";
@@ -64,6 +65,8 @@ async function application(user, policy) {
     let queue = Promise.resolve();
     const options = {
       ...client,
+      ...(process.env.SIGILEN_TEST_DPOP === "1" && { dpopKey: await generateKeyPair("ES256") }),
+      ...(process.env.SIGILEN_TEST_JARM === "1" && { responseMode: "query.jwt" }),
       issuer: fixture.issuer,
       baseUrl: base,
       accountScopes: scopes,
@@ -91,8 +94,9 @@ async function application(user, policy) {
       let result;
       pending.set(
         id,
-        replica.withAuth(async ({ session, account }) => {
+        replica.withAuth(async ({ session, account, getAccessToken }) => {
           if (session.user.sub !== user.id) throw Error("Unexpected local subject");
+          if (process.env.SIGILEN_TEST_DPOP === "1" && (await getAccessToken()).tokenType !== "DPoP") throw Error("Expected DPoP");
           result = await operation(account);
           return Response.json({ ok: true });
         }),

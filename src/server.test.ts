@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { startIssuer } from "../test/issuer.mjs";
 import {
   accountReturnHint,
+  createAuthZenCheck,
   createSigilen,
   withoutAccountResult,
   type AccountScope,
@@ -74,6 +75,212 @@ function accountFetch(reply: (url: URL, init: RequestInit) => Response): typeof 
 }
 
 describe("App Router adapter", () => {
+  it.each([
+    ["automatic", true, false, undefined, "push"],
+    ["issuer requires", true, true, false, "push"],
+    ["opt out", true, false, false, "query"],
+    ["unadvertised", false, false, undefined, "query"],
+    ["required without endpoint", false, false, true, "refuse"],
+    ["push refused", true, false, true, "refuse"],
+  ] as const)("SV-01 PAR: %s", async (_, advertised, required, usePar, outcome) => {
+    const { options } = await setup();
+    const pushes: URLSearchParams[] = [];
+    const sdk = createSigilen({
+      ...options,
+      ...(usePar !== undefined && { usePar }),
+      async fetch(input, init) {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/oauth/par") {
+          expect(init?.method).toBe("POST");
+          expect(new Headers(init?.headers).has("authorization")).toBe(true);
+          pushes.push(new URLSearchParams(String(init?.body)));
+          if (outcome === "refuse") return Response.json({ error: "invalid_request" }, { status: 400 });
+          return Response.json({ request_uri: "urn:ietf:params:oauth:request_uri:fixture", expires_in: 90 }, { status: 201 });
+        }
+        const metadata = await (await fetch(url, init)).json();
+        return Response.json({
+          ...metadata,
+          ...(advertised && { pushed_authorization_request_endpoint: `${options.issuer}/oauth/par` }),
+          require_pushed_authorization_requests: required,
+        });
+      },
+    });
+    const response = await sdk.handlers.GET(new Request(`${baseUrl}/api/auth/login`));
+    expect(pushes).toHaveLength(advertised && outcome !== "query" ? 1 : 0);
+    if (outcome === "refuse") {
+      expect(response.status).toBe(400);
+      expect(response.headers.has("location")).toBe(false);
+      return;
+    }
+    const query = new URL(response.headers.get("location") ?? "").searchParams;
+    if (outcome === "push") expect([...query.keys()].sort()).toEqual(["client_id", "request_uri"]);
+    const params = pushes[0] ?? query;
+    expect(params.get("code_challenge_method")).toBe("S256");
+    expect(params.get("redirect_uri")).toBe(`${baseUrl}/api/auth/callback`);
+    expect(params.get("state")).toBeTruthy();
+  });
+
+  it("SV-01 starts a request-scoped step-up without changing other logins", async () => {
+    const { sdk, login } = await setup();
+    const start = await sdk.stepUp(new Request(`${baseUrl}/reauth`, { method: "POST", headers: { origin: baseUrl } }), {
+      assuranceLevel: "aal2",
+      maxAge: 120,
+      returnTo: "/orders",
+    });
+    const params = new URL(start.headers.get("location") ?? "").searchParams;
+    expect(params.get("acr_values")).toBe("urn:verifyx:aal:2");
+    expect(params.get("max_age")).toBe("120");
+    expect(params.get("prompt")).toBe("login");
+    expect(start.headers.getSetCookie()).toHaveLength(1);
+    expect(start.headers.get("cache-control")).toContain("no-store");
+    expect((await sdk.authorize(new Request(baseUrl, { method: "POST" }), {})).status).toBe(403);
+    await login();
+  });
+
+  it("SV-14 uses a live membership list for switching and hosted admin links", async () => {
+    const { sdk, signIn } = await setup({}, { listOrganizations: async () => [{ id: "org_other", name: "Example" }] });
+    const login = await signIn();
+    expect(await sdk.organizations.list(authenticated(login))).toEqual([{ id: "org_other", name: "Example" }]);
+    expect((await sdk.organizations.switch(authenticated(login, "POST"), { organizationId: "unknown" })).status).toBe(403);
+    const start = await sdk.organizations.switch(authenticated(login, "POST"), { organizationId: "org_other" });
+    expect(new URL(start.headers.get("location") ?? "").searchParams.get("organization")).toBe("org_other");
+    const portal = new URL(sdk.organizationPortalUrl({ organizationId: "org_demo", section: "sso", returnTo: "/settings" }));
+    expect(portal.pathname).toBe("/org-portal/go");
+    expect(portal.searchParams.get("return_to")).toBe(`${baseUrl}/settings`);
+    expect(() => sdk.organizationPortalUrl({ organizationId: "org_demo", returnTo: "//other.test" })).toThrow();
+  });
+
+  it("SV-14 checks verified assurance and live permissions on routes and actions without enlarging the public snapshot", async () => {
+    const decide = vi.fn(async () => true);
+    const { sdk, signIn } = await setup({ acr: "urn:verifyx:aal:2", signedInSecondsAgo: 60 }, { checkPermission: decide });
+    const login = await signIn();
+    const request = authenticated(login);
+    const policy = { assuranceLevel: "aal2", maxAuthenticationAge: 300, permissions: ["invoices:read"] } as const;
+    const handler = vi.fn(() => new Response(null, { status: 204 }));
+    expect((await sdk.withAuth(handler, { ...policy, maxAuthenticationAge: 10 })(request)).status).toBe(401);
+    expect((await sdk.withAuth(handler, { assuranceLevel: "aal3" })(request)).status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+    expect((await sdk.withAuth(handler, policy)(request)).status).toBe(204);
+    expect(await sdk.can({ action: "invoices:read", resource: { type: "invoice", id: "1" } }, request)).toBe(true);
+    expect(decide).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session: expect.objectContaining({ user: expect.objectContaining({ sub: "demo-user" }) }),
+        action: "invoices:read",
+        resource: { id: "1", type: "invoice" },
+      }),
+    );
+    incoming.set("cookie", cookie(login));
+    incoming.set("origin", baseUrl);
+    try {
+      const action = sdk.withAction(async (session, n: number) => [session.user.sub, n], policy);
+      expect(await action(4)).toEqual(["demo-user", 4]);
+      decide.mockResolvedValue(false);
+      await expect(action(5)).rejects.toMatchObject({ code: "forbidden" });
+      expect((await sdk.withAuth(handler, policy)(request)).status).toBe(403);
+    } finally {
+      incoming.delete("origin");
+    }
+    expect(await sdk.getSession(request)).not.toHaveProperty("acr");
+  });
+
+  it("SV-14 denies missing assurance or a missing permission evaluator", async () => {
+    const { sdk, signIn } = await setup();
+    const request = authenticated(await signIn());
+    const handler = vi.fn(() => new Response());
+    expect((await sdk.withAuth(handler, { assuranceLevel: "aal1" })(request)).status).toBe(401);
+    expect((await sdk.withAuth(handler, { permissions: ["billing:read"] })(request)).status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("SV-14 evaluates AuthZEN using the session subject, not the supplied resource owner", async () => {
+    const checkPermission = createAuthZenCheck({
+      issuer: "https://issuer.example.test",
+      getToken: async () => "test-service",
+      async fetch(input, init) {
+        const sent = new Request(input, init);
+        expect(sent.url).toBe("https://issuer.example.test/access/v1/evaluation");
+        expect(sent.redirect).toBe("manual");
+        expect(await sent.json()).toEqual({
+          subject: { type: "identity", id: "demo-user" },
+          action: { name: "read" },
+          resource: { type: "invoice", id: "7" },
+        });
+        return Response.json({ decision: true });
+      },
+    });
+    const { sdk, signIn } = await setup({}, { checkPermission });
+    const request = authenticated(await signIn());
+    expect(await sdk.can({ action: "read", resource: { type: "invoice", id: "7" } }, request)).toBe(true);
+    expect(await sdk.can({ action: "read" }, request)).toBe(false);
+  });
+
+  it("SV-14 routes organization administration through the matching server grant only", async () => {
+    let subject = "demo-user";
+    const send = vi.fn(async () => Response.json({ roles: [] }));
+    const { options, signIn } = await setup();
+    const { issuer } = options;
+    const getGrant = vi.fn(async () => ({
+      audience: `${issuer}/org/`,
+      scope: "org:roles:read",
+      organization: { id: "org_demo" },
+      expiresAt: Date.now() / 1000 + 3600,
+      accessToken: async () => {
+        throw Error("Do not extract the token");
+      },
+      fetch: send,
+    }));
+    const sdk = createSigilen({
+      ...options,
+      boundClient: async () => ({
+        getSnapshot: () => ({ status: "authenticated", user: { sub: subject }, error: null }),
+        getGrant,
+      }),
+    });
+    const request = authenticated(await signIn());
+    const route = sdk.withAuth(async ({ organizationApi }) => Response.json(await organizationApi().listRoles()));
+    expect(await (await route(request)).json()).toEqual([]);
+    expect(getGrant).toHaveBeenCalledWith({ organization: "org_demo", resource: `${issuer}/org/`, scope: "org:roles:read" });
+    subject = "another-user";
+    expect((await route(request)).status).toBe(403);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sdk.organizations.acceptInvitation(`${issuer}/accept-invitation?token=fixture`).status).toBe(303);
+    expect(() => sdk.organizations.acceptInvitation("https://other.example.test/accept-invitation?token=fixture")).toThrow(
+      "Invalid hosted invitation",
+    );
+  });
+
+  it("SV-10 limits authenticated calls to the registered resource and preserves rotation", async () => {
+    const resource = "https://api.example.test/orders/";
+    const calls: Request[] = [];
+    const { sdk, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        scope: "openid orders:read offline_access",
+        resources: [resource],
+        async fetch(input, init) {
+          const req = new Request(input, init);
+          if (req.url.startsWith(resource)) {
+            calls.push(req);
+            return Response.json({ ok: true });
+          }
+          return fetch(req);
+        },
+      },
+    );
+    const request = authenticated(await signIn());
+    const call = (url: string) => sdk.withAuth(({ fetchWithAuth }) => fetchWithAuth(url, { resource, scope: "orders:read" }))(request);
+    for (const url of ["https://other.test/", `${resource}../admin`, "https://api.example.test/orders-2"]) {
+      expect((await call(url)).status).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
+    const response = await call(`${resource}123`);
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie().length).toBeGreaterThan(0);
+    expect(calls[0]?.headers.get("authorization")).toBe("Bearer test-renewed");
+    expect(calls[0]?.headers.has("cookie")).toBe(false);
+    expect(calls[0]?.redirect).toBe("manual");
+  });
+
   it("completes PKCE and projects only public identity fields into Server Components", async () => {
     const { sdk, signIn, options } = await setup();
     const response = await signIn();

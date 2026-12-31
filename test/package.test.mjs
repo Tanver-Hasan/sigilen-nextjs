@@ -23,13 +23,13 @@ test("packed SDK is reproducible and contains only the documented runtime and me
   for (const path of contents) {
     assert.match(
       path,
-      /^package\/(?:LICENSE|README\.md|SECURITY\.md|package\.json|postgres\.sql|dist\/(?:server|session|account|client|postgres)\.(?:js|d\.ts))$/,
+      /^package\/(?:LICENSE|README\.md|SECURITY\.md|package\.json|postgres\.sql|dist\/(?:server|session|account|client|postgres|components|authorization|resources|testing|sqlite)\.(?:js|d\.ts))$/,
     );
   }
   for (const entry of Object.values(exports)) {
     for (const path of Object.values(entry)) assert.ok(contents.includes(path.replace("./", "package/")), path);
   }
-  for (const dependency of ["session", "account"]) {
+  for (const dependency of ["session", "account", "authorization", "resources"]) {
     for (const extension of ["js", "d.ts"]) assert.ok(contents.includes(`package/dist/${dependency}.${extension}`));
   }
   const read = (path) => execFileSync("tar", ["-xOzf", archive, `package/${path}`], { encoding: "utf8" });
@@ -58,7 +58,9 @@ test("packed SDK is reproducible and contains only the documented runtime and me
   assert.match(read("dist/postgres.js"), /^import "server-only";/);
   assert.doesNotMatch(read("dist/postgres.d.ts"), /from ["']pg["']/);
   assert.match(read("dist/server.js"), /^import "server-only";/);
-  const client = read("dist/client.js");
-  assert.match(client, /^"use client";/);
-  assert.doesNotMatch(client, /@sigilen\/(server|auth)|process\.env/);
+  for (const name of ["client", "components"]) {
+    const client = read(`dist/${name}.js`);
+    assert.match(client, /^"use client";/);
+    assert.doesNotMatch(client, /@sigilen\/(server|auth)|process\.env/);
+  }
 });

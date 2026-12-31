@@ -4,7 +4,10 @@ import { createServer } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 // Test fixture only. Always signs in a fictional user; never accepts real credentials.
-export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = false, wrongNonce = false, grantedScope = "" } = {}) {
+export async function startIssuer(
+  baseUrl,
+  { expiresIn = 3600, rejectRefresh = false, wrongNonce = false, grantedScope = "", acr = "", signedInSecondsAgo = 0 } = {},
+) {
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const jwk = await exportJWK(publicKey);
   const clientId = "next-demo";
@@ -95,6 +98,7 @@ export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = f
         return json(400, { error: "invalid_grant" });
       }
       const idToken = await new SignJWT({
+        ...(acr && { acr, auth_time: Math.floor(Date.now() / 1000) - signedInSecondsAgo }),
         nonce: wrongNonce ? "wrong" : txn.nonce,
         name: "Alex Chen",
         email: "alex@example.test",
@@ -133,6 +137,15 @@ export async function startIssuer(baseUrl, { expiresIn = 3600, rejectRefresh = f
     clientSecret,
     baseUrl,
     secret: randomBytes(32).toString("hex"),
+    async signResponse(claims) {
+      return new SignJWT(claims)
+        .setProtectedHeader({ alg: "ES256", kid: "demo", typ: "oauth-authz-res+jwt" })
+        .setIssuer(issuer)
+        .setAudience(clientId)
+        .setIssuedAt()
+        .setExpirationTime("1m")
+        .sign(privateKey);
+    },
     async logoutToken() {
       return new SignJWT({ events: { "http://schemas.openid.net/event/backchannel-logout": {} } })
         .setProtectedHeader({ alg: "ES256", kid: "demo", typ: "logout+jwt" })

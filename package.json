@@ -16,6 +16,18 @@
   ],
   "type": "module",
   "exports": {
+    "./sqlite": {
+      "types": "./dist/sqlite.d.ts",
+      "import": "./dist/sqlite.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./components": {
+      "types": "./dist/components.d.ts",
+      "import": "./dist/components.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
@@ -34,6 +46,8 @@
     "prepack": "pnpm build",
     "lint": "vp lint src test example/app example/auth.ts && vp fmt --config .oxfmtrc.json --check src test example/app example/auth.ts",
     "test:package": "node --test test/package.test.mjs",
+    "test:candidate": "pnpm build && vp test run --config test/candidate.config.mjs src && node --test test/candidate.test.mjs",
+    "test:local:candidate": "vp test run --config test/candidate.config.mjs test/local-account.test.mjs --reporter=verbose",
     "test:tenant": "node --test test/tenant.test.mjs",
     "test:local": "vp test run test/local-account.test.mjs --reporter=verbose",
     "test:replicas": "pnpm build && next build test/replicas && node --test test/replicas.test.mjs",
@@ -46,14 +60,14 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter sigilen-nextjs-example typecheck && pnpm test:package",
     "typecheck": "tsc --noEmit",
     "test": "vp test run src && node --test test/staging-config.test.mjs",
-    "test:e2e": "pnpm build:example && node --test test/example.test.mjs",
+    "test:e2e": "pnpm build:example && node --test test/example.test.mjs test/candidate.test.mjs",
     "dev": "pnpm build && pnpm --dir example dev",
     "demo": "pnpm build && node test/demo.mjs",
     "build:example": "pnpm build && pnpm --dir example build"
   },
   "dependencies": {
     "@sigilen/auth": "https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz",
-    "@sigilen/server": "https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz",
+    "@sigilen/server": "https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz",
     "server-only": "0.0.1"
   },
   "devDependencies": {

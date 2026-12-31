@@ -189,8 +189,8 @@ importers:
         specifier: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz
         version: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz
       '@sigilen/server':
-        specifier: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz
-        version: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz
+        specifier: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz
+        version: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz
       server-only:
         specifier: 0.0.1
         version: 0.0.1
@@ -836,9 +836,9 @@ packages:
     resolution: {integrity: sha512-Uet9AtJBrR65rBeEr6EuXWXLcJwAj8HJqp4bRlVYa5nRaH9JhGF/aS0fLjQLR5cnRBCFp0m++JavcWAoDWL0eQ==, tarball: https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz}
     version: 0.1.0-alpha.2
 
-  '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz':
-    resolution: {integrity: sha512-c4f0/lSjq8fKATwISOkS6ZPsZmJkXTgN2B9Q9BpNmqEOIQALYqBb+B3F/LjLuBNzUk3vFgB6my7MleS17Vjr0Q==, tarball: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz}
-    version: 0.1.0-alpha.0
+  '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz':
+    resolution: {integrity: sha512-/YoXxlBC5oPQXFlt5d/6lEZ1m5vSWS/KFpy23GAsOQCxrl6tlhw9elUY3KflEtzQzfLpgubWxaCbWn2Py7mgLQ==, tarball: https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz}
+    version: 0.1.0-alpha.1
     peerDependencies:
       express: ^4.21.0 || ^5.0.0
       hono: ^4.6.0 || ^5.0.0
@@ -1965,7 +1965,7 @@ snapshots:
     dependencies:
       jose: 6.3.1
 
-  '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz':
+  '@sigilen/server@https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.1/sigilen-server-0.1.0-alpha.1.tgz':
     dependencies:
       jose: 6.3.1
 

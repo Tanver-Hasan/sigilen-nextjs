@@ -14,11 +14,13 @@ pnpm exec playwright install chromium
 | Candidate command | What it verifies |
 | --- | --- |
 | `pnpm test` | SDK behavior, including session handling, organization checks and account API contracts |
-| `pnpm test:e2e` | The production Next.js sample with a simulated issuer |
+| `pnpm test:e2e` | The production Next.js sample and signed PAR, RAR, form JARM and DPoP with a simulated issuer and the installed server SDK (Node 22.15+ for module hooks) |
 | `pnpm test:replicas` | Two production processes, a loopback HTTPS proxy, strict refresh rotation and shared SQLite. Requires Node 22.13+, OpenSSL with `-addext` and ports 3278 and 3279 |
 | `pnpm bench:replicas` | SQLite replica checks followed by 60 seconds of warm protected reads across eight sessions, with throughput and p50/p95/p99 latency. Opt-in, not a CI threshold |
 | `pnpm test:postgres` | Row locking, rollback, expiry, isolation, pool exhaustion, interrupted transaction and HTTPS replica recovery. Requires a new loopback database and role both named `sigilen_test`, `SIGILEN_TEST_POSTGRES_PORT` and `SIGILEN_TEST_POSTGRES_PASSWORD` |
 | `pnpm test:local` | Maintainer-only account mutations on new disposable local accounts, including deletion. Requires the trusted private test fixture module via `SIGILEN_LOCAL_FIXTURE` |
+| `pnpm test:candidate` | Set `SIGILEN_SERVER_CANDIDATE` to a trusted built server checkout. Node 22.15+ loads it only in the test process. Checks signed PAR, RAR, JARM form callback and DPoP against a test issuer. |
+| `pnpm test:local:candidate` | Requires both trusted paths above. Use `SIGILEN_TEST_DPOP=1` for native bound grants and `SIGILEN_TEST_JARM=1` for signed query callbacks. The suite creates and mutates disposable accounts only on loopback. |
 | `pnpm test:package` | Two temporary packs with identical SHA-256 digests, runtime and declaration entries, security policy, license, dependency sources, no install hooks and no demo/test files |
 | `pnpm test:tenant` | A running example against a configured test tenant; without account scopes expects an account API denial |
 | `pnpm check:staging` | Local validation of test settings only, without launching a browser or making requests |
@@ -26,7 +28,7 @@ pnpm exec playwright install chromium
 | `pnpm check:deployment` | Offline staging preflight with non-loopback HTTPS origins for both app and issuer |
 | `pnpm test:deployment` | The deployed example's hosted flow, cookie lifecycle, redirect and API response policies through the proxy |
 
-Check [candidate CI](https://github.com/Tanver-Hasan/sigilen-nextjs/pull/2/checks) for Node.js 22, 24 and 26. These jobs use test fixtures, not a customer tenant. The [readiness report](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/feat/account-readiness/READINESS.md) describes the local tenant checks and outstanding staging work.
+Check [candidate CI](https://github.com/Tanver-Hasan/sigilen-nextjs/pull/4/checks) for Node.js 22, 24 and 26. These jobs use test fixtures, not a customer tenant. The [readiness report](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/feat/account-readiness/READINESS.md) describes the local tenant checks and outstanding staging work.
 
 ## Verify a configured staging tenant
 

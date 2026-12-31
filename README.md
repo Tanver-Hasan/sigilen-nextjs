@@ -132,7 +132,7 @@ Use a separate, same-origin mutation handler for each change. Validate inputs an
 
 **Passkeys:** For a Next.js web client, link to `sigilen.accountUrl("passkey")` for enrollment or `sigilen.accountUrl("security")` for management. `account.passkeyEndpoints()` discovers the hosted URLs. Sigilen reserves the direct `startPasskey` and `verifyPasskey` APIs for registered native applications.
 
-The server adapter supports bearer grants, not a DPoP-only or mTLS-bound resource. An account response requiring stronger authentication returns `401 insufficient_user_authentication`: take the user to the hosted flow or start a fresh sign-in with the appropriate policy. Never automatically repeat a mutation. Successful direct password changes, identity unlinking, account deletion and revoking consent for **this client** clear the app session. Revoking another client's consent does not sign this app out.
+My Account uses bearer grants by default and proof-bound requests when `dpopKey` is configured. The adapter does not implement mTLS. An account response requiring stronger authentication returns `401 insufficient_user_authentication`: take the user to the hosted flow or start a fresh sign-in with the appropriate policy. Never automatically repeat a mutation. Successful direct password changes, identity unlinking, account deletion and revoking consent for **this client** clear the app session. Revoking another client's consent does not sign this app out.
 
 ## Organizations and logout
 
@@ -179,6 +179,31 @@ Always use both returned values. Register the back-channel logout URL before ena
 With explicit server configuration, pass `onSessionMetric({ operation, outcome, durationMs })` to observe store calls and coordinated transactions. Use `onEvent` for `token_refreshed` and `token_refresh_failed`. A successful store call is not proof that its transaction committed. Keep both callbacks short: the SDK invokes them inline, ignores observer failures and does not wait for delivery. No exporter or network destination is enabled by default.
 
 See [Session monitoring](docs/wiki/Session-monitoring.md) for an OpenTelemetry example, alert criteria and a recovery drill.
+
+## Request-specific authorization (source branch)
+
+**Advanced authorization:** this branch pins [server SDK 0.1.0-alpha.1](https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/tag/v0.1.0-alpha.1). Configure `dpopKey`, `jar`, `responseMode: "query.jwt" | "form_post.jwt"` or `authorizationDetails` only after setting the corresponding issuer policies. `sigilen.grants()` exposes standalone grants without creating a browser session. See the [authorization guide](docs/wiki/Authorization.md) for examples. No local dependency override is needed.
+
+**Local storage and testing:** `@sigilen/nextjs/sqlite` exports `createSqliteSessionStore(db, { issuer, clientId })` for a dedicated `node:sqlite` `DatabaseSync` connection (Node 22.13+). Configure `PRAGMA busy_timeout` before use. As with PostgreSQL, pass both `session.store` and `sessionTransaction`. The adapter creates its table; protect the database file as a secret, purge expired rows routinely and close the connection on shutdown. Database-wide locking and synchronous calls make this suitable for local or small single-host apps, not a multi-host production cluster. `@sigilen/nextjs/testing` provides `sessionFixture({ issuer, sub })` for storage tests and `sessionSnapshot(sub, organization?)` for React rendering, neither of which authenticates an HTTP request.
+
+`authorize(request, options)` starts a new login with server-selected `LoginOptions` for this request. `stepUp(request, { assuranceLevel: "aal2", maxAge: 300, returnTo: "/billing" })` starts interactive reauthentication. Return that response directly from a Route Handler so the browser receives the transaction cookie. Do not pass arbitrary query parameters through as options. Check the new session again before performing the requested action. Never replay a write automatically.
+
+```ts
+export const GET = sigilen.withAuth(
+  async ({ fetchWithAuth }) => {
+    const response = await fetchWithAuth("https://api.example.com/orders/recent", {
+      resource: "https://api.example.com/orders/",
+      scope: "orders:read",
+    });
+    if (!response.ok) return new Response(null, { status: 502 });
+    const orders = await response.json();
+    return Response.json({ count: orders.length });
+  },
+  { organizationId: "org_example", role: "member", assuranceLevel: "aal2", maxAuthenticationAge: 300 },
+);
+```
+
+Register the exact HTTPS resource and scope at sign-in. The helper restricts the target to that resource origin and path, never follows redirects, and does not forward incoming cookies. Set the target and request options on the server; never copy a browser request wholesale. This uses the coordinated bearer grant by default. With `boundClient` configured, it calls an existing server-side Sigilen grant's `fetch` instead; this does **not** convert bearer login into DPoP. See [authorization and organizations](docs/wiki/Authorization.md).
 
 ## Checks
 

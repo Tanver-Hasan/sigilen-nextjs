@@ -1,4 +1,5 @@
 import { SigilenProvider } from "@sigilen/nextjs/client";
+import { SignInButton, SignOutButton, SignUpButton } from "@sigilen/nextjs/components";
 import { connection } from "next/server";
 import { sigilen } from "../auth";
 import { ApiProbe } from "./probe";
@@ -47,17 +48,13 @@ export default async function Home() {
           <div className="actions">
             {session ? (
               <>
-                <form method="post" action="/api/auth/logout">
-                  <button type="submit">Sign out</button>
-                </form>
+                <SignOutButton />
                 <a href="/account">My Account</a>
               </>
             ) : (
               <>
-                <a className="button" href="/api/auth/login">
-                  Sign in
-                </a>
-                {!demo && <a href="/api/auth/signup">Create account</a>}
+                <SignInButton className="button" />
+                {!demo && <SignUpButton />}
               </>
             )}
             <a href="/private">Open protected page &rarr;</a>

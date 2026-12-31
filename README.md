@@ -2,9 +2,15 @@
 
 Open source under the [MIT License](LICENSE). See the [security policy](SECURITY.md) for private reporting and incident guidance.
 
-[SDK Wiki](https://github.com/Tanver-Hasan/sigilen-nextjs/wiki) | [Quickstart](docs/wiki/Quickstart.md) | [API reference](docs/wiki/API-reference.md) | [My Account (alpha.1)](docs/wiki/My-Account.md) | [Troubleshooting](docs/wiki/Troubleshooting.md)
+[SDK Wiki](https://github.com/Tanver-Hasan/sigilen-nextjs/wiki) | [Quickstart](docs/wiki/Quickstart.md) | [API reference](docs/wiki/API-reference.md) | [My Account](docs/wiki/My-Account.md) | [Troubleshooting](docs/wiki/Troubleshooting.md)
 
-Next.js 16 App Router, React 19, Node.js 22+. This alpha is available from source, not published on npm. It adapts the [Sigilen server SDK](https://github.com/Tanver-Hasan/sigilen-server-nodejs) for a confidential web application. No middleware, client secret in the browser, or second SPA session.
+Next.js 16 App Router, React 19, Node.js 22+. This [GitHub prerelease](https://github.com/Tanver-Hasan/sigilen-nextjs/releases/tag/v0.1.0-alpha.2) is not published on npm. It adapts the [Sigilen server SDK](https://github.com/Tanver-Hasan/sigilen-server-nodejs) for a confidential web application. No middleware, client secret in the browser, or second SPA session.
+
+```sh
+pnpm add https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
+```
+
+For an existing app, skip to [App Router setup](#add-to-another-app-router-app). The demo and repository checks require a source checkout.
 
 ## Try it without credentials
 
@@ -34,7 +40,7 @@ Open **http://127.0.0.1:3000** (not `localhost`). Send a request while signed ou
 
 ## Add to another App Router app
 
-Run `pnpm pack` here and install the resulting `.tgz` in your app with `pnpm add /path/to/sigilen-nextjs-0.1.0-alpha.1.tgz`. Both `@sigilen/server` and `@sigilen/auth` come from pinned GitHub releases. Set `SIGILEN_ISSUER`, `SIGILEN_BASE_URL` (public origin only), `SIGILEN_CLIENT_ID`, `SIGILEN_CLIENT_SECRET` and `SIGILEN_SESSION_SECRET` in your server environment.
+Install the GitHub archive as shown above. Both `@sigilen/server` and `@sigilen/auth` come from pinned GitHub releases. Set `SIGILEN_ISSUER`, `SIGILEN_BASE_URL` (public origin only), `SIGILEN_CLIENT_ID`, `SIGILEN_CLIENT_SECRET` and `SIGILEN_SESSION_SECRET` in your server environment.
 
 ```ts
 // auth.ts
@@ -180,9 +186,9 @@ With explicit server configuration, pass `onSessionMetric({ operation, outcome, 
 
 See [Session monitoring](docs/wiki/Session-monitoring.md) for an OpenTelemetry example, alert criteria and a recovery drill.
 
-## Request-specific authorization (source branch)
+## Request-specific authorization
 
-**Advanced authorization:** this branch pins [server SDK 0.1.0-alpha.1](https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/tag/v0.1.0-alpha.1). Configure `dpopKey`, `jar`, `responseMode: "query.jwt" | "form_post.jwt"` or `authorizationDetails` only after setting the corresponding issuer policies. `sigilen.grants()` exposes standalone grants without creating a browser session. See the [authorization guide](docs/wiki/Authorization.md) for examples. No local dependency override is needed.
+**Advanced authorization:** this release pins [server SDK 0.1.0-alpha.1](https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/tag/v0.1.0-alpha.1). Configure `dpopKey`, `jar`, `responseMode: "query.jwt" | "form_post.jwt"` or `authorizationDetails` only after setting the corresponding issuer policies. `sigilen.grants()` exposes standalone grants without creating a browser session. See the [authorization guide](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/v0.1.0-alpha.2/docs/wiki/Authorization.md) for examples. No local dependency override is needed.
 
 **Local storage and testing:** `@sigilen/nextjs/sqlite` exports `createSqliteSessionStore(db, { issuer, clientId })` for a dedicated `node:sqlite` `DatabaseSync` connection (Node 22.13+). Configure `PRAGMA busy_timeout` before use. As with PostgreSQL, pass both `session.store` and `sessionTransaction`. The adapter creates its table; protect the database file as a secret, purge expired rows routinely and close the connection on shutdown. Database-wide locking and synchronous calls make this suitable for local or small single-host apps, not a multi-host production cluster. `@sigilen/nextjs/testing` provides `sessionFixture({ issuer, sub })` for storage tests and `sessionSnapshot(sub, organization?)` for React rendering, neither of which authenticates an HTTP request.
 

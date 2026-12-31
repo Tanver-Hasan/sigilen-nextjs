@@ -1,4 +1,4 @@
-**Alpha.1 only.** Use the [candidate checkout](Quickstart.md). My Account has two integration modes. Start with hosted pages unless your app needs a specific piece of account data.
+My Account has two integration modes. Start with hosted pages unless your app needs a specific piece of account data.
 
 | Need | Integration | Tenant setup |
 | --- | --- | --- |

@@ -1,4 +1,4 @@
-## Monitor shared sessions (alpha.1)
+## Monitor shared sessions
 
 Install observers once per server configuration, not per request. The SDK does not open a metrics endpoint or ship data to a third party. Cookie-only sessions do not perform store calls.
 

@@ -6,14 +6,15 @@
 
 ## Which version are you using?
 
-These guides cover two **source builds**. Neither is a stable npm release. Check the version in the SDK's `package.json` before copying an example.
+These guides target the GitHub prerelease, not an npm registry package. The earlier source builds are listed for upgrades.
 
 | Build | Source | Features |
 | --- | --- | --- |
-| `0.1.0-alpha.0` | [Default branch at cb6af64](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/cb6af648dbef1fe8430d9616a40a281b4f07bc35) | Login, signup, callback, logout, server sessions, protected handlers and React hooks |
-| `0.1.0-alpha.1` | [Draft candidate](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/feat/account-readiness) | Adds My Account, organization guards, `useOrganization()`, back-channel logout, optional PostgreSQL storage and [session monitoring](Session-monitoring.md) |
+| `0.1.0-alpha.2` | [GitHub prerelease](https://github.com/Tanver-Hasan/sigilen-nextjs/releases/tag/v0.1.0-alpha.2) | Adds [advanced authorization](Authorization.md), step-up, organization switching, React components, SQLite and testing helpers |
+| `0.1.0-alpha.1` | [Earlier source build](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/a5fd8d69a104e117bbd773721a5ecc5fbc5f826f) | Adds My Account, organization guards, `useOrganization()`, back-channel logout, optional PostgreSQL storage and [session monitoring](Session-monitoring.md) |
+| `0.1.0-alpha.0` | [Original source build](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/cb6af648dbef1fe8430d9616a40a281b4f07bc35) | Login, signup, callback, logout, server sessions, protected handlers and React hooks |
 
-Unmarked examples work with both builds. **Alpha.1 only** means you need the candidate, not the default branch. See [Testing and upgrades](Testing-and-upgrades.md) for the checks and known limits.
+See [Testing and upgrades](Testing-and-upgrades.md) for the checks and known limits.
 
 ## Choose a guide
 

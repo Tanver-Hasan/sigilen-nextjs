@@ -54,7 +54,7 @@ export function AccountMenu() {
 | --- | --- | --- |
 | `useSession()` | `Session` including expiry in Unix seconds | `null` |
 | `useAuth()` | `{ isAuthenticated: true, user, organization }` | `{ isAuthenticated: false, user: null, organization: null }` |
-| `useOrganization()` (alpha.1 only) | Organization or `null` when none is active | `null` |
+| `useOrganization()` | Organization or `null` when none is active | `null` |
 
 All hooks require `SigilenProvider`. A missing provider throws; a provider with `session={null}` is the correct signed-out state.
 

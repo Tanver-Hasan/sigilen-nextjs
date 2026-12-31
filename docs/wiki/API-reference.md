@@ -10,11 +10,11 @@ Import from `@sigilen/nextjs/server` in Server Components and Route Handlers. Im
 | `getSession(request?: Request)` | `Promise<Session \| null>` | Reads from the supplied request or Next.js headers. No redirect |
 | `requireSession(returnTo?: string)` | `Promise<Session>` | Redirects anonymous visitors through login. Default return path: `/` |
 | `withAuth(handler)` | `(request: Request) => Promise<Response>` | Protects an API handler and commits updated cookies |
-| `withAuth(handler, { organizationId, role? })` | Same as above | Alpha.1 only. Rejects a mismatched [organization or role](Organizations.md) before the handler runs |
-| `accountUrl(page?: HostedAccountPage)` | `string` | Alpha.1 only. Builds a [hosted self-service link](My-Account.md) without navigating |
+| `withAuth(handler, { organizationId, role? })` | Same as above | Rejects a mismatched [organization or role](Organizations.md) before the handler runs |
+| `accountUrl(page?: HostedAccountPage)` | `string` | Builds a [hosted self-service link](My-Account.md) without navigating |
 | `grants()` | `GrantApi` | Server-only service, delegation and [approval operations](Authorization.md). Does not establish a browser session |
 
-### `SessionMetric` (alpha.1)
+### `SessionMetric`
 
 The `/server` entry exports the type received by `onSessionMetric`. Each observation contains `operation` (`get`, `set`, `delete`, `deleteBy` or `transaction`), `outcome` (`success`, `miss` or `error`) and `durationMs` (number). Only `get` returning `null` yields `miss`. See [Session monitoring](Session-monitoring.md) for timing boundaries and examples.
 
@@ -27,7 +27,7 @@ The handler signature is `(context: ProtectedContext, request: Request) => Respo
 | `session` | Non-null public snapshot |
 | `getAccessToken({ resource?, scope? }?)` | Server-only grant with `accessToken`, `tokenType` (`Bearer` or `DPoP`), `expiresAt`, `scope`, `fetch` and optional `authorizationDetails` |
 | `fetchWithAuth(url, { resource, scope?, ...init })` | Uses a configured resource and the correct token type. See [protected API requests](Protecting-pages-and-APIs.md) |
-| `account` | Alpha.1 only. Request-scoped `ServerAccount`; see [methods and scopes](My-Account.md) |
+| `account` | Request-scoped `ServerAccount`; see [methods and scopes](My-Account.md) |
 
 If a resource requires refresh, the server needs a valid refresh grant. Return a `Response` so updated cookies reach the browser. Do not serialize the context itself.
 
@@ -53,7 +53,7 @@ type Session = {
 
 `user.sub` is the subject within the configured issuer. There is no access token, refresh token, ID token or arbitrary claim bag in this object.
 
-### Additional alpha.1 server exports
+### Additional server exports
 
 | Export | Purpose |
 | --- | --- |
@@ -65,7 +65,7 @@ type Session = {
 | `ServerAccount`, `AccountScope`, `HostedAccountPage` | Account client and configuration types |
 | `AccountProfile`, `AccountSession`, `AuthenticationMethod`, `AccountConsent`, `AccountIdentity` | Typed account responses |
 
-## PostgreSQL (alpha.1)
+## PostgreSQL
 
 `createPostgresSessionStore(pool, { issuer, clientId })` from `@sigilen/nextjs/postgres` returns `{ store, sessionTransaction }`. Supply both to the same `createSigilen` instance. See [Deployment and sessions](Deployment-and-sessions.md) for the schema and pool configuration.
 
@@ -77,7 +77,7 @@ type Session = {
 | --- | --- |
 | `useSession()` | `Session` or `null` |
 | `useAuth()` | `{ isAuthenticated, user, organization }` |
-| `useOrganization()` | Alpha.1 only. Active organization or `null` |
+| `useOrganization()` | Active organization or `null` |
 
 [React examples](React-hooks.md) show how to pass the snapshot across the Server Component boundary.
 

@@ -4,9 +4,10 @@ The [Quickstart](Quickstart.md) mounts one dynamic Route Handler at `app/api/aut
 | --- | --- | --- | --- |
 | GET | `/api/auth/login` | Browser link | Starts hosted sign-in |
 | GET | `/api/auth/signup` | Browser link | Requests the signup screen when the tenant permits it |
-| GET | `/api/auth/callback` | Sigilen redirect | Validates the response, establishes a session and redirects to the app |
+| GET | `/api/auth/callback` | Sigilen redirect | Validates the default query or configured `query.jwt` response, establishes a session and redirects to the app |
+| POST | `/api/auth/callback` | Sigilen form | Replaces GET only when [signed `form_post.jwt`](Authorization.md) is configured over HTTPS |
 | POST | `/api/auth/logout` | Same-origin form | Ends the app session and starts issuer logout when available |
-| POST | `/api/auth/backchannel-logout` | Issuer only | Alpha.1 only, opt-in. Validates a signed logout event and removes stored sessions |
+| POST | `/api/auth/backchannel-logout` | Issuer only | Opt-in. Validates a signed logout event and removes stored sessions |
 
 ## Send someone back to a page
 

@@ -5,7 +5,7 @@ Record the SDK version, Node and Next.js versions, request **path**, method, sta
 | Symptom | What to check |
 | --- | --- |
 | `Cannot find module @sigilen/nextjs` | Install the built tarball, not an unbuilt source archive. Import `/server` or `/client`, not the package root |
-| `accountUrl is not a function`, missing `useOrganization` or unknown `accountScopes` | These require alpha.1. Check the installed version and [upgrade steps](Testing-and-upgrades.md) |
+| `accountUrl is not a function`, missing `useOrganization` or unknown `accountScopes` | These require alpha.1 or later. Check the installed version and [upgrade steps](Testing-and-upgrades.md) |
 | `Set SIGILEN_... on the server` | Supply all five environment values to the running Next.js server. The example uses `example/.env.local`. Restart after edits |
 | `404` on `/api/auth/login` | Check `app/api/auth/[action]/route.ts`, the root path, and the `GET` export |
 | Login works but signup is unavailable | Verify that self-registration is enabled for the tenant and connection. The SDK only requests the signup screen |

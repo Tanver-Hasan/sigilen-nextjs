@@ -39,6 +39,8 @@
     "test:postgres": "pnpm build && next build test/replicas && node --conditions=react-server --test test/postgres.test.mjs && node test/replicas.test.mjs --postgres",
     "check:staging": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --check-config",
     "test:staging": "node --env-file-if-exists=.env.staging.local --test test/staging.test.mjs",
+    "check:deployment": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --deployment --check-config",
+    "test:deployment": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --deployment",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter sigilen-nextjs-example typecheck && pnpm test:package",
     "typecheck": "tsc --noEmit",
     "test": "vp test run src && node --test test/staging-config.test.mjs",

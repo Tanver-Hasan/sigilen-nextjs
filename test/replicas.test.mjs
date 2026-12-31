@@ -9,6 +9,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { startIssuer } from "./issuer.mjs";
+import { checkAuthCookies, checkPrivateResponse } from "./proxy-policy.mjs";
+import { testPool } from "./replicas/pool.mjs";
 
 async function startReplica(t, env, name, port) {
   const app = spawn(
@@ -114,46 +116,67 @@ test(
         const [response] = await once(req, "response");
         let body = "";
         for await (const part of response) body += part;
-        assert.match(response.headers["cache-control"] ?? "", /\bno-store\b/);
-        assert.match(response.headers["cache-control"] ?? "", /\bprivate\b/);
-        assert.equal(response.headers["referrer-policy"], "no-referrer");
+        checkPrivateResponse(response.headers);
         return { status: response.statusCode, headers: response.headers, body };
       }
       async function signIn() {
         const begin = await call("a", "/api/auth/login");
         assert.equal(begin.status, 302);
+        const transaction = checkAuthCookies("login", begin.headers["set-cookie"]);
         assert.ok(new URL(begin.headers.location).origin === fixture.issuer);
         const authorize = await fetch(begin.headers.location, { redirect: "manual", signal: AbortSignal.timeout(5000) });
         assert.equal(authorize.status, 302);
         const txn = begin.headers["set-cookie"].map((c) => c.split(";")[0]).join("; ");
         const callback = await call("b", authorize.headers.get("location"), txn);
         assert.equal(callback.status, 302);
+        checkAuthCookies("callback", callback.headers["set-cookie"], transaction);
         const session = callback.headers["set-cookie"].find((c) => c.startsWith("__Host-sigilen_session="));
-        assert.ok(
-          session &&
-            /; Secure/i.test(session) &&
-            /; HttpOnly/i.test(session) &&
-            /; SameSite=Lax/i.test(session) &&
-            !/; Domain=/i.test(session),
-        );
+        assert.ok(session);
         return session.split(";")[0];
       }
       const cookie = await signIn();
       const read = (replica) => call(replica, "/api/protected", cookie);
-      const replies = await Promise.all([read("a"), read("b")]);
-      assert.deepEqual(
-        replies.map((r) => r.status),
-        [200, 200],
-      );
-      assert.deepEqual(
-        replies.map((r) => JSON.parse(r.body)),
-        [
-          { sub: "demo-user", replica: "a" },
-          { sub: "demo-user", replica: "b" },
-        ],
-      );
+      await t.test("SV-10 a burst of 24 requests on two replicas shares a single rotation", async () => {
+        const replicas = Array.from({ length: 24 }, (_, i) => (i % 2 ? "b" : "a"));
+        const replies = await Promise.all(replicas.map(read));
+        for (const [index, reply] of replies.entries()) {
+          assert.equal(reply.status, 200);
+          assert.deepEqual(JSON.parse(reply.body), { sub: "demo-user", replica: replicas[index] });
+        }
+        assert.equal(fixture.refreshRequests(), 1);
+      });
+      if (postgres) {
+        await t.test("SV-09/16 a row lock timeout returns a private 503 and releases the connection", async (t) => {
+          const pool = testPool();
+          t.after(() => pool.end());
+          const held = await pool.connect();
+          try {
+            await held.query("BEGIN");
+            const lock = await held.query("SELECT 1 FROM public.sigilen_sessions WHERE issuer=$1 AND client_id=$2 FOR UPDATE", [
+              fixture.issuer,
+              fixture.clientId,
+            ]);
+            assert.equal(lock.rowCount, 1);
+            const response = await read("a");
+            assert.equal(response.status, 503);
+            assert.ok(!response.headers["set-cookie"], "Storage failure must not replace the session cookie");
+            const failure = JSON.parse(response.body);
+            assert.ok(typeof failure.requestId === "string" && failure.requestId.length > 0);
+            assert.ok(failure.error === "service_unavailable" && Object.keys(failure).length === 2);
+          } finally {
+            try {
+              await held.query("ROLLBACK");
+            } finally {
+              held.release(true);
+            }
+          }
+          for (const name of ["a", "b"]) assert.equal((await read(name)).status, 200);
+        });
+      }
       assert.equal(fixture.refreshRequests(), 1);
-      assert.equal((await call("b", "/api/auth/logout", cookie, "POST")).status, 302);
+      const logout = await call("b", "/api/auth/logout", cookie, "POST");
+      assert.equal(logout.status, 302);
+      checkAuthCookies("logout", logout.headers["set-cookie"]);
       for (const name of ["a", "b"]) assert.equal((await read(name)).status, 401);
       const first = await signIn();
       const second = await signIn();

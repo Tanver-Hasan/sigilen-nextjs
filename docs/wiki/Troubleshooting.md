@@ -13,7 +13,7 @@ Record the SDK version, Node and Next.js versions, request **path**, method, sta
 | `401 login_required` | Confirm a session exists on the current host. Sign in again after expiry, revocation or a refused refresh. Check whether the application received and forwarded all cookie updates |
 | `403 forbidden` on a form or API | Check the browser `Origin` against `SIGILEN_BASE_URL`. For guarded routes check the verified organization and role. Do not remove the origin check |
 | `405 method_not_allowed` during logout | Use a same-origin form with `method="post"`; logout is not a link |
-| `503 service_unavailable` | Check issuer availability, network timeouts and session storage. On account calls, upstream rate limits and unexpected redirects can also result in `503` |
+| `503 service_unavailable` | Check issuer availability, network timeouts and [session pool and lock waits](Deployment-and-sessions.md). On account calls, upstream rate limits and unexpected redirects can also result in `503` |
 | `Wrap this component in <SigilenProvider>` | Render the Client Component under the [provider](React-hooks.md), passing `null` when signed out |
 
 ## Login keeps redirecting

@@ -180,6 +180,8 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 
 `pnpm test:postgres` requires a **fresh disposable** loopback PostgreSQL database and user both named `sigilen_test`. Set `SIGILEN_TEST_POSTGRES_PORT` and `SIGILEN_TEST_POSTGRES_PASSWORD` in the test process. It creates the schema, tests row locking, rollback, expiry and issuer/client isolation, then runs the HTTPS replica test on PostgreSQL. It refuses an existing table. Use a new database for each run; CI supplies a disposable service.
 
+Both replica suites exercise a burst of 24 protected requests for one session across two processes. PostgreSQL also checks pool exhaustion, an interrupted transaction and a blocked session row. These are recovery checks, not throughput benchmarks. See [pool sizing and incident recovery](docs/wiki/Deployment-and-sessions.md).
+
 `pnpm test:local` is a maintainer-only mutation suite. Set `SIGILEN_LOCAL_FIXTURE` to the absolute path of the trusted Sigilen test fixture module. It runs code from that file, not an issuer URL. It creates and deletes disposable local accounts and uses simulated email and SMS. Never point it at a deployed service. It is separate from `pnpm check`.
 
 `pnpm test:tenant` is separate. Run the configured example, then provide `SIGILEN_BASE_URL`, `SIGILEN_ISSUER`, `SIGILEN_TEST_USERNAME`, `SIGILEN_TEST_PASSWORD` and the same optional `SIGILEN_ACCOUNT_SCOPES` in the test process environment. Use a disposable test user with standard hosted username/password login and no interactive consent or MFA step. Keep credentials out of commands, source and logs. When profile read is enabled the test requires a successful matching account response; without it the test requires `403`. Do not run against customer accounts.
@@ -194,5 +196,7 @@ pnpm test:staging
 ```
 
 `check:staging` only validates test settings locally. It does not contact the tenant or verify grants. `test:staging` requires a matching profile, a session count, private non-cacheable API responses and signed-out denials after logout. A `403` is not a pass. Keep test credentials in the ignored root file or the test shell, never in the example environment.
+
+For the deployed example, set both origins to the authorized non-loopback HTTPS endpoints in the same ignored file. Run `pnpm check:deployment` to validate settings without network access, then `pnpm test:deployment` to verify the browser flow through the staging proxy. This mode also checks the example's default `__Host-` cookies, logout cleanup, private response headers and cache-hit indicators. A loopback `test:staging` pass is not a substitute.
 
 See `READINESS.md` in the repository for release gates and `DESIGN.md` for the comparison. This version targets the root-mounted App Router on Node.js, not Pages Router, Edge, or a Next `basePath`.

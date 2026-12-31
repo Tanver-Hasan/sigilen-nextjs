@@ -123,10 +123,16 @@ On Node 26.14.0, `pnpm check` passed 70 SDK tests, three staging configuration t
 
 Neither a disposable service nor the local key rollover test establishes production failover, capacity or deployment approval. The staging preflight still lacks the application and issuer origins, disposable user and both read scopes.
 
+### Contention and proxy checks
+
+`pnpm test:replicas` now exercises 24 simultaneous requests for one session across two production Next.js processes. The local SQLite run returned 24 successful responses with one issuer refresh. `pnpm test:postgres` runs the same burst with three connections per process, plus a saturated one-connection pool, a server-side idle transaction disconnect and a blocked session row. Check that the timed-out work never begins, the disconnected write rolls back without replay, and a private `503` during contention is followed by successful reads on both replicas.
+
+The six preflight and policy tests cover both staging modes and synthetic proxy responses. An offline preflight or a local TLS test cannot establish that the deployed proxy forwards every cookie or that the actual tenant grants both reads. The disposable service does not exercise database promotion, sustained capacity or real provider outages.
+
 ## Release gates
 
 1. **Blocker: tenant integration.** Use an authorized staging client with exact callback, account-return and logout URLs. Grant `account:profile:read account:sessions:read`, set matching environment values and run `pnpm test:staging`. This requires both reads; a denied account API response is not a pass. Verify a changed profile is fetched afresh and revoked access is refused. Test consent, step-up and each enabled write on disposable accounts only. Validate actual token size against the deployment's cookie/header limits.
-2. **Blocker: deployment configuration.** Exercise HTTPS behind the intended proxy, disabled caching, log redaction, client secret and session key rotation, outage handling and shared storage. Confirm logout and revocation across replicas. Validate tenant policy supports the server SDK's bearer grants before enabling the direct API.
+2. **Blocker: deployment configuration.** Run `pnpm check:deployment` and `pnpm test:deployment` against the authorized HTTPS staging example behind the intended proxy. Review caching, log redaction, client secret and session key rotation, database failover and peak pool utilization. Confirm logout and revocation across replicas. Validate tenant policy supports the server SDK's bearer grants before enabling the direct API.
 3. **Blocker: release evidence.** Require successful Node 22/24/26 CI and review the packed artifact from that commit. The SDK is [MIT licensed](LICENSE); the package test verifies both the license text and the manifest. Confirm maintenance and release availability for both alpha dependencies, package owner and version before publishing. No publication credentials are required for this workflow.
 4. **Before expansion.** Use hosted self-service for operations outside the tested API surface. Add new scope support upstream rather than accepting an arbitrary resource URL. Pages Router, Edge, custom base paths, DPoP-only deployments and other browsers require their own compatibility checks.
 

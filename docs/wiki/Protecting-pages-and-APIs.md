@@ -53,18 +53,10 @@ First configure the application's grant in the tenant. In [explicit configuratio
 // app/api/orders/route.ts
 import { sigilen } from "../../../auth";
 
-export const GET = sigilen.withAuth(async ({ getAccessToken }) => {
-  const grant = await getAccessToken({
+export const GET = sigilen.withAuth(async ({ fetchWithAuth }) => {
+  const response = await fetchWithAuth("https://api.example.com/orders/count", {
     resource: "https://api.example.com/",
     scope: "orders:read",
-  });
-  if (!grant.scope.split(/\s+/).includes("orders:read")) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
-  }
-  const response = await fetch("https://api.example.com/orders/count", {
-    headers: { Authorization: `Bearer ${grant.accessToken}` },
-    cache: "no-store",
-    redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) return Response.json({ error: "orders_unavailable" }, { status: 502 });
@@ -76,6 +68,6 @@ export const GET = sigilen.withAuth(async ({ getAccessToken }) => {
 });
 ```
 
-Replace the example URL with a fixed, trusted HTTPS endpoint. The resource server still checks the bearer token and authorizes the operation. Never take a destination URL from the browser or return the token to it.
+Replace the example URL with a fixed, trusted HTTPS endpoint. `fetchWithAuth` checks the requested scope and uses the grant's token type. The resource server still validates the access token, any required DPoP proof and the operation. Never take a destination URL from the browser or return the token to it.
 
 `getSession()` and `requireSession()` are read-only. `withAuth` commits pending cookie updates to the response, including refresh rotation or session deletion. Prefer returning a `Response` rather than throwing a redirect from a token-using handler. See [Deployment and sessions](Deployment-and-sessions.md).

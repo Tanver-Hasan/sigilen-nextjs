@@ -2,9 +2,9 @@
 
 These APIs extend `createSigilen` in the development checkout. The published source alpha at `a5fd8d6` does not have them. They do not require a new browser token store.
 
-### Advanced server candidate
+### Advanced authorization
 
-The public server alpha cannot perform the following operations. Build and resolve the [server candidate](https://github.com/Tanver-Hasan/sigilen-server-nodejs/issues/6) before building the adapter and application. The pinned alpha rejects unsupported configuration.
+This branch pins [server SDK 0.1.0-alpha.1](https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/tag/v0.1.0-alpha.1). Bearer tokens and query callbacks remain the default. Register matching issuer policies and keys before enabling signed requests, signed responses or DPoP.
 
 ```ts
 const sigilen = createSigilen({

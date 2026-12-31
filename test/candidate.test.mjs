@@ -6,12 +6,12 @@ import { pathToFileURL } from "node:url";
 import { generateKeyPair, jwtVerify } from "jose";
 import { startIssuer } from "./issuer.mjs";
 
-// Resolve the unreleased server build in this test process only. Never alter the locked installation.
+// CI tests the locked release. A maintainer can opt in to a separate local build.
 const candidate = process.env.SIGILEN_SERVER_CANDIDATE;
-if (!candidate) throw Error("Set SIGILEN_SERVER_CANDIDATE to the built server SDK checkout");
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === "@sigilen/server") return { shortCircuit: true, url: pathToFileURL(resolve(candidate, "dist/index.js")).href };
+    if (candidate && specifier === "@sigilen/server")
+      return { shortCircuit: true, url: pathToFileURL(resolve(candidate, "dist/index.js")).href };
     if (specifier === "next/headers" || specifier === "next/navigation" || specifier === "server-only") {
       return { shortCircuit: true, url: "data:text/javascript,export const headers=undefined,redirect=undefined;" };
     }

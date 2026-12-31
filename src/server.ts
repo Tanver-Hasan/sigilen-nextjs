@@ -13,7 +13,7 @@ import {
   createSigilenServer,
   sanitizeReturnTo,
   SigilenServerError,
-  type LoginOptions as CoreLoginOptions,
+  type LoginOptions,
   type RequestAuth,
   type SessionStore,
   type SigilenServerOptions,
@@ -51,9 +51,8 @@ export type { Session } from "./session.js";
 export type { AccessPolicy, AssuranceLevel, Permission, PermissionCheck } from "./authorization.js";
 export { createAuthZenCheck } from "./authorization.js";
 export type { BoundClient, FetchWithAuth } from "./resources.js";
-export type AuthorizationDetail = { readonly type: string; readonly [field: string]: unknown };
-export type LoginOptions = CoreLoginOptions & { authorizationDetails?: readonly AuthorizationDetail[] };
-export type GrantApi = ReturnType<typeof createSigilenServer> extends { grants: infer G } ? G : unknown;
+export type { AuthorizationDetail, LoginOptions } from "@sigilen/server";
+export type GrantApi = ReturnType<typeof createSigilenServer>["grants"];
 export type { OrganizationApi, OrganizationPortalSection } from "@sigilen/auth";
 
 export interface Membership {
@@ -68,9 +67,6 @@ export interface SessionMetric {
 }
 
 export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
-  dpopKey?: CryptoKeyPair;
-  jar?: { key: CryptoKey; kid: string };
-  responseMode?: "query" | "query.jwt" | "form_post.jwt";
   login?: Omit<LoginOptions, "screen" | "returnTo">;
   checkPermission?: PermissionCheck;
   listOrganizations?: (session: Session) => Promise<readonly Membership[]>;
@@ -197,7 +193,7 @@ function validateSessionPolicy({ session, clientAuth }: SigilenOptions) {
 
 function advanced(server: ReturnType<typeof createSigilenServer>): GrantApi {
   if (!("grants" in server) || !server.grants) throw new TypeError("This option requires the advanced authorization server SDK.");
-  return server.grants as GrantApi;
+  return server.grants;
 }
 
 function configure(options: SigilenOptions) {

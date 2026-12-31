@@ -46,9 +46,12 @@ export default async function Home() {
           </p>
           <div className="actions">
             {session ? (
-              <form method="post" action="/api/auth/logout">
-                <button type="submit">Sign out</button>
-              </form>
+              <>
+                <form method="post" action="/api/auth/logout">
+                  <button type="submit">Sign out</button>
+                </form>
+                <a href="/account">My Account</a>
+              </>
             ) : (
               <>
                 <a className="button" href="/api/auth/login">

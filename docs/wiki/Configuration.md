@@ -26,6 +26,8 @@ SIGILEN_SESSION_SECRET=YOUR_RANDOM_SESSION_SECRET
 
 Generate `SIGILEN_SESSION_SECRET` with `openssl rand -hex 32`. Use a new secret per environment, issuer and client; share it across replicas of the same app. The value must have at least 32 characters. Do not commit it or expose it with a `NEXT_PUBLIC_` prefix.
 
+**Alpha.1 only:** the adapter rejects a blank or repeated session key and an exact match with a string client credential, including a retiring key. If you use rotation, check the entire list before deploying. If a credential was reused, replace it with independently generated material. Never include a compromised key in a rollout overlap. See [Deployment and sessions](Deployment-and-sessions.md).
+
 **Alpha.1 only:** `SIGILEN_ACCOUNT_SCOPES` is optional. It is a space-separated list, not JSON. Leave it unset for basic authentication and hosted self-service. See [My Account](My-Account.md) before enabling API access.
 
 Restart Next.js after changing environment values. Sign in again when adding scopes or resources; a previous session does not acquire new permissions.
@@ -86,8 +88,10 @@ In the other examples, replace `sigilen` with `getSigilen()` at request time. Us
 | `login` | Optional `organization`, `connection`, `prompt`, `loginHint`, `maxAge`, `acrValues`, `uiLocales`. The adapter controls `screen` and `returnTo` |
 | `usePar` | Uses pushed authorization requests when advertised; an issuer requirement takes precedence |
 | `postLogoutRedirectUri` | Application origin plus `/`. Use an absolute registered same-origin URL. Alpha.1 enforces this origin |
-| `session.rollingSeconds` / `session.absoluteSeconds` | `86400` / `604800` seconds. Set positive values appropriate for your app |
+| `session.rollingSeconds` / `session.absoluteSeconds` | `86400` / `604800` seconds. Alpha.1 requires positive whole seconds within JavaScript's safe integer range |
 | `session.cookieName` / `session.store` | Optional custom name and server-side store. See [Deployment and sessions](Deployment-and-sessions.md) |
+| `sessionTransaction` | Optional top-level function for coordinating a shared store across replicas. Requires `session.store`. See [Deployment and sessions](Deployment-and-sessions.md) |
+| `onSessionMetric` | Optional alpha.1 observer for shared store and transaction timings. See [Session monitoring](Session-monitoring.md) |
 | `timeoutMs` / `clockToleranceSeconds` | `5000` ms / `60` seconds. Clock tolerance accepts `0` through `120` |
 | `accountScopes` / `backchannelLogout` | Alpha.1 only. No account API scopes and no back-channel route by default |
 

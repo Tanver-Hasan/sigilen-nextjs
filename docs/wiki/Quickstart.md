@@ -50,7 +50,7 @@ pnpm add /path/to/sigilen-nextjs-0.1.0-alpha.0.tgz
 pnpm add /path/to/sigilen-nextjs-0.1.0-alpha.1.tgz
 ```
 
-The package exports `/server` and `/client`, not a root import. The Sigilen dependencies resolve from pinned GitHub release URLs, so your installer must be able to fetch those assets.
+Import `/server` and `/client`, not the package root. Alpha.1 also exports an optional [PostgreSQL store](Deployment-and-sessions.md) at `/postgres`. The Sigilen dependencies resolve from pinned GitHub release URLs, so your installer must be able to fetch those assets.
 
 ## 3. Connect your tenant
 

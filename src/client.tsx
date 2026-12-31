@@ -21,3 +21,7 @@ export function useAuth() {
   const session = useSession();
   return { isAuthenticated: session !== null, user: session?.user ?? null, organization: session?.organization ?? null };
 }
+
+export function useOrganization() {
+  return useSession()?.organization ?? null;
+}

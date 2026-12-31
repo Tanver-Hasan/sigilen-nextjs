@@ -8,6 +8,8 @@ In [explicit configuration](Configuration.md), use `login: { organization: "org_
 
 **Alpha.1 only.** The second argument of `withAuth` checks the organization ID and optionally an exact role. Replace `org_example` with your application's trusted organization ID.
 
+The guard captures the requirement at registration. Changing the original options object later does not change the handler. A blank ID or explicitly blank role is a configuration error. Omit `role` for membership only.
+
 ```ts
 // app/api/team/route.ts
 import { sigilen } from "../../../auth";

@@ -60,6 +60,23 @@ main {
   flex-wrap: wrap;
   gap: 1rem;
 }
+.account-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.75rem;
+}
+.account-links a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 1rem;
+  text-decoration: none;
+}
+.account-links a:hover {
+  text-decoration: underline;
+}
 .mode,
 small {
   font: 600 0.78rem var(--mono);

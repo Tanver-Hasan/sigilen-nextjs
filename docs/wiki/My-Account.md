@@ -74,10 +74,10 @@ Each API operation requires its specific configured and granted scope. The `ACCO
 
 | Scope | Methods |
 | --- | --- |
-| `account:profile:read` | `getProfile()`, `exportData()` |
+| `account:profile:read` | `getProfile()` |
 | `account:profile:write` | `patchProfile(patch)`, `startEmailChange(email)`, `verifyEmailChange(challengeId, code)`, `startPhoneChange(phoneNumber)`, `verifyPhoneChange(challengeId, code)` |
 | `account:authenticators:read` | `listAuthenticationMethods()` |
-| `account:authenticators:manage` | `startTotp()`, `verifyTotp(input)`, `startEmailFactor(email?)`, `verifyEmailFactor(input)`, `startSmsFactor(phoneNumber?)`, `verifySmsFactor(input)`, `createRecoveryCodes()`, `startPasskey()`, `verifyPasskey(input)`, `renameAuthenticationMethod(id, name)`, `deleteAuthenticationMethod(id)`, `changePassword(currentPassword, newPassword)` |
+| `account:authenticators:manage` | `startTotp()`, `verifyTotp(input)`, `startEmailFactor(email?)`, `verifyEmailFactor(input)`, `startSmsFactor(phoneNumber?)`, `verifySmsFactor(input)`, `createRecoveryCodes()`, `renameAuthenticationMethod(id, name)`, `deleteAuthenticationMethod(id)`, `changePassword(currentPassword, newPassword)` |
 | `account:sessions:read` | `listSessions()` |
 | `account:sessions:manage` | `revokeSession(sessionId)`, `revokeOtherSessions()` |
 | `account:consents:read` | `listConsents()` |
@@ -86,13 +86,24 @@ Each API operation requires its specific configured and granted scope. The `ACCO
 | `account:identities:manage` | `unlinkIdentity(identityId)` |
 | `account:delete` | `deleteAccount()` |
 
-`account.hostedUrl(page)` builds a hosted link in a handler. `account.passkeyEndpoints()` discovers issuer-hosted passkey links. Prefer hosted passkeys unless your app implements the full browser WebAuthn ceremony. OTP verification methods use `{ challengeId, code, name? }`; passkey verification uses `{ challengeId, attestationResponse, name? }`.
+OTP verification methods use `{ challengeId, code, name? }`.
+
+### Account export
+
+`account.exportData()` includes more than the profile. Enable self-service data export in the tenant and require a fresh sign-in that meets its assurance policy. Grant and request all five scopes: `account:profile:read`, `account:authenticators:read`, `account:identities:read`, `account:consents:read` and `account:sessions:read`. With only `account:profile:read`, `getProfile()` can succeed while export returns `403 insufficient_scope`.
+
+### Web passkeys
+
+Use `sigilen.accountUrl("passkey")` to enroll on the issuer's origin when the tenant offers passkey sign-in. Use `sigilen.accountUrl("security")` to manage factors. In a handler, `account.hostedUrl(page)` builds the link with the application return URI, and `account.passkeyEndpoints()` discovers the issuer's enrollment and management URLs.
+
+The shared client exposes `startPasskey()` and `verifyPasskey(input)`, but Sigilen requires a registered native application for those API calls. Implementing browser WebAuthn in Next.js does not change that restriction. After hosted enrollment, call `listAuthenticationMethods()` to confirm the new factor rather than trusting a return URL parameter.
 
 ## Writes and stronger authentication
 
 - Define a separate same-origin mutation handler for each operation. Validate the exact fields and require confirmation for destructive actions. Do not accept a method name from the browser and dispatch it dynamically.
 - Keep credentials, recovery codes, enrollment secrets and data exports out of session snapshots and logs. Use the dedicated verification flows for email and phone changes.
-- On `401 insufficient_user_authentication`, direct the user to the hosted flow or a fresh sign-in meeting tenant policy. Do not automatically repeat a mutation. A successful direct password change or account deletion clears the current app session.
+- On `401 insufficient_user_authentication`, direct the user to the hosted flow or a fresh sign-in meeting tenant policy. Do not automatically repeat a mutation. A recovery code can restore access without satisfying a mandatory AAL2 policy.
+- Successful `changePassword`, `deleteAccount`, `unlinkIdentity` and `revokeConsent` for this client clear the current app session. Return immediately and prompt for sign-in. Revoking a different client's consent leaves this session intact.
 - A `403` may mean the scope is missing from configuration, the grant or the current token. See [Troubleshooting](Troubleshooting.md).
 
 **Verification limit:** The bundled demo uses simulated account data. Live profile and session reads still require [staging verification](Testing-and-upgrades.md). The pinned client does not cover every tenant feature, including delegation, push factor management and app passwords.

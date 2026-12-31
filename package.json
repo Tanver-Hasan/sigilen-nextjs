@@ -1,6 +1,6 @@
 {
   "name": "@sigilen/nextjs",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Sigilen authentication for Next.js App Router",
   "license": "MIT",
   "repository": {
@@ -10,6 +10,8 @@
   "files": [
     "dist",
     "LICENSE",
+    "postgres.sql",
+    "SECURITY.md",
     "README.md"
   ],
   "type": "module",
@@ -17,6 +19,10 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "import": "./dist/postgres.js"
     },
     "./client": {
       "types": "./dist/client.d.ts",
@@ -26,23 +32,38 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepack": "pnpm build",
+    "lint": "vp lint src test example/app example/auth.ts && vp fmt --config .oxfmtrc.json --check src test example/app example/auth.ts",
+    "test:package": "node --test test/package.test.mjs",
+    "test:tenant": "node --test test/tenant.test.mjs",
+    "test:local": "vp test run test/local-account.test.mjs --reporter=verbose",
+    "test:replicas": "pnpm build && next build test/replicas && node --test test/replicas.test.mjs",
+    "bench:replicas": "pnpm build && next build test/replicas && node test/replicas.test.mjs --benchmark",
+    "test:postgres": "pnpm build && next build test/replicas && node --conditions=react-server --test test/postgres.test.mjs && node test/replicas.test.mjs --postgres",
+    "check:staging": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --check-config",
+    "test:staging": "node --env-file-if-exists=.env.staging.local --test test/staging.test.mjs",
+    "check:deployment": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --deployment --check-config",
+    "test:deployment": "node --env-file-if-exists=.env.staging.local test/staging.test.mjs --deployment",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e && pnpm --filter sigilen-nextjs-example typecheck && pnpm test:package",
     "typecheck": "tsc --noEmit",
-    "test": "vp test run src",
-    "test:e2e": "node --test test/example.test.mjs",
+    "test": "vp test run src && node --test test/staging-config.test.mjs",
+    "test:e2e": "pnpm build:example && node --test test/example.test.mjs",
     "dev": "pnpm build && pnpm --dir example dev",
     "demo": "pnpm build && node test/demo.mjs",
     "build:example": "pnpm build && pnpm --dir example build"
   },
   "dependencies": {
+    "@sigilen/auth": "https://github.com/Tanver-Hasan/sigilen-js/releases/download/v0.1.0-alpha.2/sigilen-auth-0.1.0-alpha.2.tgz",
     "@sigilen/server": "https://github.com/Tanver-Hasan/sigilen-server-nodejs/releases/download/v0.1.0-alpha.0/sigilen-server-0.1.0-alpha.0.tgz",
     "server-only": "0.0.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/pg": "8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "jose": "^6.3.1",
     "next": "16.5.3",
+    "pg": "8.23.1",
     "playwright": "1.65.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

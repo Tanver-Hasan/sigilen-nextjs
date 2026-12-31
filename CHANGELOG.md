@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.1.0-alpha.1 (unreleased)
+
+- Reject blank or duplicate session keys, reuse of a string client credential as a session key, and lifetimes that are not positive whole seconds. Check all keys before rolling out this change.
+- Bind the organization and optional role when registering a protected handler. Blank requirements now throw at registration.
+- Include `SECURITY.md` in the package and compare consecutive local packs during verification. Use `pnpm pack` to retain a tarball.
+- Add optional `onSessionMetric` timings for shared stores and transactions. Exceptions and rejected promises from `onEvent` and `onSessionMetric` no longer disrupt authentication. Do not use observers for access control.
+- Add an optional Node.js PostgreSQL store and schema for shared sessions, coordinated refresh and back-channel logout. Applications supply the pool.
+- Report storage outages as private `503` responses in the default callback, protected API and logout handlers without returning driver details.
+- Link to hosted My Account pages with `accountUrl()` and use the request-scoped `account` API inside `withAuth`. API scopes are opt-in.
+- Require an organization and optional role in protected handlers. Read the organization snapshot with `useOrganization()`.
+- Enable signed back-channel logout with a shared session store that supports `deleteBy`.
+- Coordinate token renewal across replicas with an optional store-backed `sessionTransaction`. Without it, refresh deduplication remains process-local.
+- End the local session after successful identity unlinking or revocation of the current application's consent.
+- Exercise the hosted portal and a limited profile projection in the Next.js example. Add production browser, package and opt-in staging tests.
+
+**Upgrade:** Register the application root with its trailing slash as a redirect URI for hosted account returns. Keep the OAuth callback registered separately. Custom post-logout redirects must stay on the application origin. Requests for ungranted scopes or resources now return `403`. The adapter adds the pinned `@sigilen/auth` GitHub release as a server dependency.
+
+**Compatibility:** Next.js 16 App Router, React 19, Node.js, ESM. The account bridge uses bearer grants. See `READINESS.md` for the supported scope subset and outstanding release checks.

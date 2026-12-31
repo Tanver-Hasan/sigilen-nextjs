@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Validate a clean npm consumer build and publish the verified archive with its checksum only after the complete tag matrix passes.
+
 ## 0.1.0-alpha.2
 
 Install the built GitHub prerelease in a Next.js 16 App Router project with React 19 and Node.js 22 or newer. There is no npm registry release.

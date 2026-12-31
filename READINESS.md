@@ -1,5 +1,13 @@
 # Next.js SDK production readiness
 
+## GitHub release verification
+
+Before tagging, update the version, changelog, README and wiki together. The tag workflow runs the full Node 22/24/26 checks. Node 22 also builds an isolated npm-managed App Router consumer from the exact archive checked by `test:package`. Only after all jobs succeed does the publisher attach that archive and `SHA256SUMS`, then compare the public download. This does not publish to npm or deploy an app.
+
+To run the consumer check locally, set `SDK_RELEASE_DIR` to a fresh absolute directory, run `pnpm test:package`, then `node --test test/consumer.mjs` with the same environment.
+
+## Deployment status
+
 **Decision: keep the alpha designation.** The local tenant suite covers account changes and refresh rotation. A separate HTTPS loopback test covers two production Next.js processes with shared SQLite. HTTPS staging and the target deployment store remain unverified. Do not treat the local result as production sign-off.
 
 Review date: 2026-12-30. Baseline: standalone `cb6af64`. Compared with `@sigilen/server` 0.1.0-alpha.0, `@sigilen/auth` 0.1.0-alpha.2, the React provider model and Sigilen tenant source `57b1917c9`. Scope: feature parity, SDK behavior, Next.js integration, package contents, configuration and release operations. This is not a penetration test, independent security certification or review of every upstream dependency.

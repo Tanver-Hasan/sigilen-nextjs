@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -35,6 +35,10 @@ test("packed SDK is reproducible and contains only the documented runtime and me
   const read = (path) => execFileSync("tar", ["-xOzf", archive, `package/${path}`], { encoding: "utf8" });
   const packed = JSON.parse(read("package.json"));
   assert.equal(packed.license, "MIT");
+  assert.equal(packed.name, name);
+  assert.equal(packed.version, version);
+  const filename = `sigilen-nextjs-${version}.tgz`;
+  assert.ok(read("README.md").includes(`https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v${version}/${filename}`));
   assert.deepEqual(packed.exports, exports);
   assert.deepEqual(packed.dependencies, dependencies);
   assert.deepEqual(Object.keys(dependencies).sort(), ["@sigilen/auth", "@sigilen/server", "server-only"]);
@@ -63,4 +67,5 @@ test("packed SDK is reproducible and contains only the documented runtime and me
     assert.match(client, /^"use client";/);
     assert.doesNotMatch(client, /@sigilen\/(server|auth)|process\.env/);
   }
+  if (process.env.SDK_RELEASE_DIR) copyFileSync(archive, join(process.env.SDK_RELEASE_DIR, filename));
 });

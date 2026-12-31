@@ -46,7 +46,7 @@
     "prepack": "pnpm build",
     "lint": "vp lint src test example/app example/auth.ts && vp fmt --config .oxfmtrc.json --check src test example/app example/auth.ts",
     "test:package": "node --test test/package.test.mjs",
-    "test:candidate": "pnpm build && node --test test/candidate.test.mjs",
+    "test:candidate": "pnpm build && vp test run --config test/candidate.config.mjs src && node --test test/candidate.test.mjs",
     "test:local:candidate": "vp test run --config test/candidate.config.mjs test/local-account.test.mjs --reporter=verbose",
     "test:tenant": "node --test test/tenant.test.mjs",
     "test:local": "vp test run test/local-account.test.mjs --reporter=verbose",

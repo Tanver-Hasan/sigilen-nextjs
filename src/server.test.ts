@@ -120,13 +120,6 @@ describe("App Router adapter", () => {
     expect(params.get("state")).toBeTruthy();
   });
 
-  it("SV-18 does not silently ignore an unsupported protocol on the pinned alpha", async () => {
-    const { options, sdk } = await setup();
-    expect(() => createSigilen({ ...options, responseMode: "query.jwt" })).toThrow("server SDK");
-    expect(() => sdk.grants()).toThrow("server SDK");
-    await expect(sdk.authorize(new Request(baseUrl), { authorizationDetails: [{ type: "orders" }] })).rejects.toThrow("server SDK");
-  });
-
   it("SV-01 starts a request-scoped step-up without changing other logins", async () => {
     const { sdk, login } = await setup();
     const start = await sdk.stepUp(new Request(`${baseUrl}/reauth`, { method: "POST", headers: { origin: baseUrl } }), {

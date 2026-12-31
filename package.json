@@ -2,13 +2,14 @@
   "name": "@sigilen/nextjs",
   "version": "0.1.0-alpha.1",
   "description": "Sigilen authentication for Next.js App Router",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Tanver-Hasan/sigilen-nextjs.git"
   },
-  "packageManager": "pnpm@12.31.0",
   "files": [
     "dist",
+    "LICENSE",
     "README.md"
   ],
   "type": "module",
@@ -64,5 +65,6 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

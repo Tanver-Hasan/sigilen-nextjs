@@ -1,5 +1,7 @@
 # @sigilen/nextjs
 
+Open source under the [MIT License](LICENSE).
+
 [SDK Wiki](https://github.com/Tanver-Hasan/sigilen-nextjs/wiki) | [Quickstart](docs/wiki/Quickstart.md) | [API reference](docs/wiki/API-reference.md) | [My Account (alpha.1)](docs/wiki/My-Account.md) | [Troubleshooting](docs/wiki/Troubleshooting.md)
 
 Next.js 16 App Router, React 19, Node.js 22+. This alpha is available from source, not published on npm. It adapts the [Sigilen server SDK](https://github.com/Tanver-Hasan/sigilen-server-nodejs) for a confidential web application. No middleware, client secret in the browser, or second SPA session.

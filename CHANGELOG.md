@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.1 (unreleased)
 
+- Add optional `onSessionMetric` timings for shared stores and transactions. Exceptions and rejected promises from `onEvent` and `onSessionMetric` no longer disrupt authentication. Do not use observers for access control.
 - Add an optional Node.js PostgreSQL store and schema for shared sessions, coordinated refresh and back-channel logout. Applications supply the pool.
 - Report storage outages as private `503` responses in the default callback, protected API and logout handlers without returning driver details.
 - Link to hosted My Account pages with `accountUrl()` and use the request-scoped `account` API inside `withAuth`. API scopes are opt-in.

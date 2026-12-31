@@ -28,12 +28,20 @@ export type { ServerAccount } from "./account.js";
 export type { SessionStore, StoredSession } from "@sigilen/server";
 export type { Session } from "./session.js";
 
+export interface SessionMetric {
+  readonly operation: "get" | "set" | "delete" | "deleteBy" | "transaction";
+  readonly outcome: "success" | "miss" | "error";
+  readonly durationMs: number;
+}
+
 export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
   login?: Omit<LoginOptions, "screen" | "returnTo">;
   accountScopes?: readonly AccountScope[];
   backchannelLogout?: boolean;
   /** Run once with exclusive store access from the first session read through persistence. Never retry work. */
   sessionTransaction?: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Best-effort timings for shared store calls and their enclosing transactions. */
+  onSessionMetric?: (metric: SessionMetric) => void;
 };
 
 export interface ProtectedContext {
@@ -82,24 +90,44 @@ class StorageUnavailable extends SigilenServerError {
   }
 }
 
-async function storageOperation<T>(work: () => Promise<T>): Promise<T> {
+// Observers run inline but are never awaited by the request. A failed exporter
+// must not interrupt persistence after the issuer has already rotated a grant.
+async function notify<T>(observer: (value: T) => void, value: T) {
   try {
-    return await work();
+    await observer(value);
   } catch {
-    // Driver exceptions can include connection strings and SQL parameters.
-    throw new StorageUnavailable();
+    return;
   }
 }
 
-function protectedStore(store: SessionStore): SessionStore {
+async function storageOperation<T>(
+  observe: SigilenOptions["onSessionMetric"],
+  operation: SessionMetric["operation"],
+  work: () => Promise<T>,
+): Promise<T> {
+  const start = observe ? performance.now() : 0;
+  let outcome: SessionMetric["outcome"] = "error";
+  try {
+    const result = await work();
+    outcome = operation === "get" && result === null ? "miss" : "success";
+    return result;
+  } catch {
+    // Driver exceptions can include connection strings and SQL parameters.
+    throw new StorageUnavailable();
+  } finally {
+    if (observe) void notify(observe, { operation, outcome, durationMs: performance.now() - start });
+  }
+}
+
+function protectedStore(store: SessionStore, observe: SigilenOptions["onSessionMetric"]): SessionStore {
   const wrapped: SessionStore = {
-    get: (id) => storageOperation(() => store.get(id)),
-    set: (id, session, expires) => storageOperation(() => store.set(id, session, expires)),
-    delete: (id) => storageOperation(() => store.delete(id)),
+    get: (id) => storageOperation(observe, "get", () => store.get(id)),
+    set: (id, session, expires) => storageOperation(observe, "set", () => store.set(id, session, expires)),
+    delete: (id) => storageOperation(observe, "delete", () => store.delete(id)),
   };
   if (typeof store.deleteBy === "function") {
     wrapped.deleteBy = (criteria) =>
-      storageOperation(() => {
+      storageOperation(observe, "deleteBy", () => {
         if (!store.deleteBy) throw new StorageUnavailable();
         return store.deleteBy(criteria);
       });
@@ -108,7 +136,7 @@ function protectedStore(store: SessionStore): SessionStore {
 }
 
 function configure(options: SigilenOptions) {
-  const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, ...config } = options;
+  const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, onSessionMetric, onEvent, ...config } = options;
   if (sessionTransaction !== undefined && (!config.session.store || typeof sessionTransaction !== "function")) {
     throw new TypeError("sessionTransaction requires a function and a shared session store");
   }
@@ -122,7 +150,8 @@ function configure(options: SigilenOptions) {
         ? failure(503, "service_unavailable")
         : failure(error instanceof SigilenServerError && error.status === 503 ? 503 : 400, "authentication_failed"),
     ...config,
-    session: config.session.store ? { ...config.session, store: protectedStore(config.session.store) } : config.session,
+    ...(onEvent && { onEvent: (event) => void notify(onEvent, event) }),
+    session: config.session.store ? { ...config.session, store: protectedStore(config.session.store, onSessionMetric) } : config.session,
     scope: [...new Set([...scope.split(/\s+/), ...scopes])].join(" "),
     resources: [...resources],
     routes: { ...routes, backchannelLogout: backchannelLogout ? "/api/auth/backchannel-logout" : false },
@@ -134,7 +163,7 @@ function configure(options: SigilenOptions) {
     throw new TypeError("postLogoutRedirectUri must stay on the application origin");
   }
   async function transaction<T>(work: () => Promise<T>): Promise<T> {
-    return sessionTransaction ? storageOperation(() => sessionTransaction(work)) : work();
+    return sessionTransaction ? storageOperation(onSessionMetric, "transaction", () => sessionTransaction(work)) : work();
   }
   return { server, login, origin, scopes, transaction, coordinated: !!sessionTransaction };
 }

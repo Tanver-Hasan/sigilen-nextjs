@@ -11,7 +11,7 @@ These guides cover two **source builds**. Neither is a stable npm release. Check
 | Build | Source | Features |
 | --- | --- | --- |
 | `0.1.0-alpha.0` | [Default branch at cb6af64](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/cb6af648dbef1fe8430d9616a40a281b4f07bc35) | Login, signup, callback, logout, server sessions, protected handlers and React hooks |
-| `0.1.0-alpha.1` | [Candidate at c06f67c](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/c06f67cf2c1fc788ca1e9b7d16a3d447e68b9054) | Adds My Account, organization guards, `useOrganization()` and optional back-channel logout |
+| `0.1.0-alpha.1` | [Draft candidate](https://github.com/Tanver-Hasan/sigilen-nextjs/tree/feat/account-readiness) | Adds My Account, organization guards, `useOrganization()`, back-channel logout, optional PostgreSQL storage and [session monitoring](Session-monitoring.md) |
 
 Unmarked examples work with both builds. **Alpha.1 only** means you need the candidate, not the default branch. See [Testing and upgrades](Testing-and-upgrades.md) for the checks and known limits.
 

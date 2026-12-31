@@ -129,6 +129,16 @@ Neither a disposable service nor the local key rollover test establishes product
 
 The six preflight and policy tests cover both staging modes and synthetic proxy responses. An offline preflight or a local TLS test cannot establish that the deployed proxy forwards every cookie or that the actual tenant grants both reads. The disposable service does not exercise database promotion, sustained capacity or real provider outages.
 
+### Session monitoring and sustained reads
+
+The [CI run on `589bdb4`](https://github.com/Tanver-Hasan/sigilen-nextjs/actions/runs/52873137436) passed the PostgreSQL 17 recovery tests on Node 22, 24 and 26. This is evidence for the disposable service, not the deployment database.
+
+`pnpm bench:replicas` on Node 26.14.0, macOS arm64, shared SQLite and two production-built Next.js processes completed 155,878 checked reads in 60.001 seconds (2,598/s; p50 2.96 ms, p95 5.03 ms, p99 6.62 ms). Eight independent sessions alternated between processes over loopback TLS. An earlier run completed 121,236 reads in the same interval. Both runs had zero failed reads. Treat this variation as a reason to measure the target deployment, not a performance improvement. Timing excludes sign-in, warm-up and initial refresh; no external exporter was active.
+
+Regression checks exercise `onSessionMetric` on misses, store outages, recovery, back-channel deletion and commit failure. A throwing `onEvent` observer previously turned a successful refresh into `503`. Observers can now throw or reject without interrupting persistence. The [OpenTelemetry example](docs/wiki/Session-monitoring.md) was type-checked against the built server entry and exercised with an in-memory meter. Export, alert routing and recovery notifications in an operator's environment remain unverified.
+
+Both pinned Sigilen GitHub release assets were anonymously downloadable and matched the integrity entries in `pnpm-lock.yaml`. Both remain prereleases. This does not establish a maintenance commitment or npm publication approval.
+
 ## Release gates
 
 1. **Blocker: tenant integration.** Use an authorized staging client with exact callback, account-return and logout URLs. Grant `account:profile:read account:sessions:read`, set matching environment values and run `pnpm test:staging`. This requires both reads; a denied account API response is not a pass. Verify a changed profile is fetched afresh and revoked access is refused. Test consent, step-up and each enabled write on disposable accounts only. Validate actual token size against the deployment's cookie/header limits.

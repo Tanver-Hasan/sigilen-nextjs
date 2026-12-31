@@ -89,6 +89,7 @@ In the other examples, replace `sigilen` with `getSigilen()` at request time. Us
 | `session.rollingSeconds` / `session.absoluteSeconds` | `86400` / `604800` seconds. Set positive values appropriate for your app |
 | `session.cookieName` / `session.store` | Optional custom name and server-side store. See [Deployment and sessions](Deployment-and-sessions.md) |
 | `sessionTransaction` | Optional top-level function for coordinating a shared store across replicas. Requires `session.store`. See [Deployment and sessions](Deployment-and-sessions.md) |
+| `onSessionMetric` | Optional alpha.1 observer for shared store and transaction timings. See [Session monitoring](Session-monitoring.md) |
 | `timeoutMs` / `clockToleranceSeconds` | `5000` ms / `60` seconds. Clock tolerance accepts `0` through `120` |
 | `accountScopes` / `backchannelLogout` | Alpha.1 only. No account API scopes and no back-channel route by default |
 

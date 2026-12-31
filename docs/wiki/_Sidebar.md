@@ -17,6 +17,7 @@
 **Operate**
 
 - [Deployment and sessions](Deployment-and-sessions.md)
+- [Session monitoring](Session-monitoring.md)
 - [Testing and upgrades](Testing-and-upgrades.md)
 - [Troubleshooting](Troubleshooting.md)
 

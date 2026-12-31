@@ -13,6 +13,10 @@ Import from `@sigilen/nextjs/server` in Server Components and Route Handlers. Im
 | `withAuth(handler, { organizationId, role? })` | Same as above | Alpha.1 only. Rejects a mismatched [organization or role](Organizations.md) before the handler runs |
 | `accountUrl(page?: HostedAccountPage)` | `string` | Alpha.1 only. Builds a [hosted self-service link](My-Account.md) without navigating |
 
+### `SessionMetric` (alpha.1)
+
+The `/server` entry exports the type received by `onSessionMetric`. Each observation contains `operation` (`get`, `set`, `delete`, `deleteBy` or `transaction`), `outcome` (`success`, `miss` or `error`) and `durationMs` (number). Only `get` returning `null` yields `miss`. See [Session monitoring](Session-monitoring.md) for timing boundaries and examples.
+
 ### `ProtectedContext`
 
 The handler signature is `(context: ProtectedContext, request: Request) => Response | Promise<Response>`. The second argument is the request, **not** the Next.js dynamic route parameters object.

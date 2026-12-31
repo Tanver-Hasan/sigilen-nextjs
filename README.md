@@ -167,6 +167,12 @@ export function configureAuth(options: SigilenOptions, pool: Pool) {
 
 Always use both returned values. Register the back-channel logout URL before enabling it. Stored JSON contains bearer credentials, **not** just public claims. Restrict database and backup access, encrypt transport and storage, disable parameter logging and schedule expiry cleanup. Configure finite pool and query timeouts, handle idle pool errors, and monitor `503` responses. See [Deployment and sessions](docs/wiki/Deployment-and-sessions.md) for rollout and recovery.
 
+### Monitor shared sessions
+
+With explicit server configuration, pass `onSessionMetric({ operation, outcome, durationMs })` to observe store calls and coordinated transactions. Use `onEvent` for `token_refreshed` and `token_refresh_failed`. A successful store call is not proof that its transaction committed. Keep both callbacks short: the SDK invokes them inline, ignores observer failures and does not wait for delivery. No exporter or network destination is enabled by default.
+
+See [Session monitoring](docs/wiki/Session-monitoring.md) for an OpenTelemetry example, alert criteria and a recovery drill.
+
 ## Checks
 
 ```sh
@@ -181,6 +187,8 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 `pnpm test:postgres` requires a **fresh disposable** loopback PostgreSQL database and user both named `sigilen_test`. Set `SIGILEN_TEST_POSTGRES_PORT` and `SIGILEN_TEST_POSTGRES_PASSWORD` in the test process. It creates the schema, tests row locking, rollback, expiry and issuer/client isolation, then runs the HTTPS replica test on PostgreSQL. It refuses an existing table. Use a new database for each run; CI supplies a disposable service.
 
 Both replica suites exercise a burst of 24 protected requests for one session across two processes. PostgreSQL also checks pool exhaustion, an interrupted transaction and a blocked session row. These are recovery checks, not throughput benchmarks. See [pool sizing and incident recovery](docs/wiki/Deployment-and-sessions.md).
+
+`pnpm bench:replicas` runs the SQLite checks and a 60-second loopback HTTPS benchmark. Eight independent sessions each keep one protected read in flight, alternating replicas. Sign-in and initial token rotation are excluded from timing. The client checks each response and reports request counts, requests per second and p50/p95/p99 latency in milliseconds. A failed request fails the run. This measures the local proxy, production Next.js builds and SQLite together, not PostgreSQL, live tenant latency or production capacity.
 
 `pnpm test:local` is a maintainer-only mutation suite. Set `SIGILEN_LOCAL_FIXTURE` to the absolute path of the trusted Sigilen test fixture module. It runs code from that file, not an issuer URL. It creates and deletes disposable local accounts and uses simulated email and SMS. Never point it at a deployed service. It is separate from `pnpm check`.
 

@@ -26,4 +26,6 @@ The request-scoped My Account adapter reuses `@sigilen/auth` for URLs, methods, 
 
 The optional `/postgres` entry point binds the application pool's checked-out connection to each transaction with Node.js `AsyncLocalStorage`. `SELECT ... FOR UPDATE` serializes renewals on one issuer/client/session row, not the entire database. Writes outside a transaction, including a signed logout delete, respect those locks. A failed commit or lost connection never causes a second invocation of the renewal callback. The app owns connection limits, timeouts, TLS, schema migration and retention. The SDK does not import the driver at runtime.
 
+Session telemetry uses the adapter's existing storage boundary. Store calls and the enclosing transaction report separately so a failed commit remains visible after successful reads or writes. Only fixed operation and outcome labels and a monotonic duration leave this boundary. Observer failures must not interrupt a completed issuer exchange before persistence. The app owns aggregation, export, alerting and exporter health; `onError` remains a response customization hook, not an observer.
+
 This release intentionally does not cover Pages Router, Edge, background renewal or browser-only auth flows. See `READINESS.md` for remaining release gates.

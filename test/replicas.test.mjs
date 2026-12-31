@@ -6,6 +6,7 @@ import { request as forward } from "node:http";
 import { createServer, request } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHistogram } from "node:perf_hooks";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { startIssuer } from "./issuer.mjs";
@@ -38,10 +39,58 @@ async function startReplica(t, env, name, port) {
 }
 
 const postgres = process.argv.includes("--postgres");
+const benchmark = process.argv.includes("--benchmark");
+
+async function measureReads(t, signIn, call, fixture) {
+  const sessions = [];
+  for (let i = 0; i < 8; i++) sessions.push(await signIn());
+  const refreshes = fixture.refreshRequests();
+  const latency = createHistogram();
+  const counts = { a: 0, b: 0 };
+  async function read(replica, cookie) {
+    const response = await call(replica, "/api/protected", cookie);
+    assert.equal(response.status, 200);
+    const body = JSON.parse(response.body);
+    assert.ok(body.replica === replica && body.sub === "demo-user", "Unexpected fixture identity or replica");
+  }
+
+  // Warm both processes and rotate each short-lived grant before starting the clock.
+  for (const cookie of sessions) {
+    await read("a", cookie);
+    await read("b", cookie);
+  }
+  assert.equal(fixture.refreshRequests() - refreshes, sessions.length);
+  const start = performance.now();
+  await Promise.all(
+    sessions.map(async (cookie, index) => {
+      let replica = index % 2 ? "b" : "a";
+      while (performance.now() - start < 60_000) {
+        const before = process.hrtime.bigint();
+        await read(replica, cookie);
+        latency.record(process.hrtime.bigint() - before);
+        counts[replica]++;
+        replica = replica === "a" ? "b" : "a";
+      }
+    }),
+  );
+  const seconds = (performance.now() - start) / 1000;
+  assert.equal(fixture.refreshRequests() - refreshes, sessions.length, "Unexpected refresh during measured reads");
+  const ms = (p) => Number((latency.percentile(p) / 1e6).toFixed(2));
+  t.diagnostic(
+    JSON.stringify({
+      seconds: Number(seconds.toFixed(3)),
+      sessions: sessions.length,
+      requests: latency.count,
+      replicas: counts,
+      requestsPerSecond: Math.round(latency.count / seconds),
+      latencyMs: { p50: ms(50), p95: ms(95), p99: ms(99) },
+    }),
+  );
+}
 
 test(
   `SV-07/10/13/16 HTTPS replicas: key rollout, one rotation and logout (${postgres ? "PostgreSQL" : "SQLite"})`,
-  { timeout: 60000 },
+  { timeout: benchmark ? 150000 : 60000 },
   async (t) => {
     if (postgres) assert.ok(process.env.SIGILEN_TEST_POSTGRES_PORT && process.env.SIGILEN_TEST_POSTGRES_PASSWORD, "PostgreSQL required");
     const dir = mkdtempSync(join(tmpdir(), "next-replicas-"));
@@ -186,6 +235,9 @@ test(
       assert.equal((await call("a", "/api/auth/backchannel-logout", "", "POST", form)).status, 200);
       for (const name of ["a", "b"]) {
         for (const session of [first, second]) assert.equal((await call(name, "/api/protected", session)).status, 401);
+      }
+      if (benchmark) {
+        await t.test("60s sustained protected reads across two replicas", (t) => measureReads(t, signIn, call, fixture));
       }
     } finally {
       // Register last, after the server teardown hooks close their SQLite handles.

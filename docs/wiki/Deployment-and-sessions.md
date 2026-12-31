@@ -69,7 +69,7 @@ Budget connections for the **peak** number of processes, including old and new r
 - **Connection lost:** verify the configured endpoint is the writable primary and that new connections succeed. A rollback cannot undo an issuer-side rotation. Never replay a token exchange or account change automatically. Check the operation's result first; require fresh sign-in for an uncertain grant.
 - **Recovery check:** confirm the queue drains and `503` rates return to baseline. Use the [deployed example check](Testing-and-upgrades.md) on a disposable account. Confirm access on both replicas, then logout and denial on both. Escalate if revocation does not propagate; do not treat a failed logout as success.
 
-The disposable PostgreSQL checks exercise a three-connection pool per replica, a separate saturated single-connection pool, a lost connection and a five-second row lock timeout. They do not measure the deployment's sustained capacity or test a managed database promotion.
+The disposable PostgreSQL checks exercise a three-connection pool per replica, a separate saturated single-connection pool, a lost connection and a five-second row lock timeout. They do not measure the deployment's sustained capacity or test a managed database promotion. See [Session monitoring](Session-monitoring.md) for application-side timings, alerts and recovery verification.
 
 ### Session key rotation
 

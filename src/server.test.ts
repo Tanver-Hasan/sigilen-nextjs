@@ -7,6 +7,7 @@ import {
   withoutAccountResult,
   type AccountScope,
   type ServerAccount,
+  type SessionMetric,
   type SigilenOptions,
 } from "./server.js";
 
@@ -515,6 +516,109 @@ describe("My Account", () => {
 });
 
 describe("application policies", () => {
+  it("SV-09/16 reports only bounded storage metrics through failure and recovery", async () => {
+    const store = new MemorySessionStore();
+    const onSessionMetric = vi.fn<(metric: SessionMetric) => void>();
+    const { sdk, signIn } = await setup(
+      {},
+      {
+        session: { secret: crypto.randomUUID(), store },
+        sessionTransaction: (work) => work(),
+        onSessionMetric,
+      },
+    );
+    const session = await signIn();
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("private database details"));
+    const route = sdk.withAuth(() => new Response(null, { status: 204 }));
+    expect((await route(authenticated(session))).status).toBe(503);
+    expect((await route(authenticated(session))).status).toBe(204);
+    const logout = await sdk.handlers.POST(
+      new Request(`${baseUrl}/api/auth/logout`, {
+        method: "POST",
+        headers: { cookie: cookie(session), origin: baseUrl },
+      }),
+    );
+    expect(logout.status).toBe(302);
+    expect((await route(authenticated(session))).status).toBe(401);
+    const metrics = onSessionMetric.mock.calls.map(([value]) => value);
+    for (const metric of metrics) {
+      expect(Object.keys(metric).sort()).toEqual(["durationMs", "operation", "outcome"]);
+      expect(Number.isFinite(metric.durationMs) && metric.durationMs >= 0).toBe(true);
+    }
+    expect(metrics.map(({ operation, outcome }) => `${operation}:${outcome}`)).toEqual([
+      "set:success",
+      "get:error",
+      "transaction:error",
+      "get:success",
+      "transaction:success",
+      "get:success",
+      "delete:success",
+      "transaction:success",
+      "get:miss",
+      "transaction:success",
+    ]);
+  });
+
+  it("SV-10/16 distinguishes a completed read from a failed commit without retrying", async () => {
+    const store = new MemorySessionStore();
+    const metrics: SessionMetric[] = [];
+    const { sdk, signIn } = await setup(
+      {},
+      {
+        session: { secret: crypto.randomUUID(), store },
+        sessionTransaction: async (work) => {
+          await work();
+          throw new Error("commit failed");
+        },
+        onSessionMetric: (metric) => {
+          metrics.push(metric);
+        },
+      },
+    );
+    const session = await signIn();
+    const handler = vi.fn(() => new Response(null, { status: 204 }));
+    expect((await sdk.withAuth(handler)(authenticated(session))).status).toBe(503);
+    expect(handler).not.toHaveBeenCalled();
+    expect(metrics.map(({ operation, outcome }) => [operation, outcome])).toEqual([
+      ["set", "success"],
+      ["get", "success"],
+      ["transaction", "error"],
+    ]);
+  });
+
+  it("SV-09/10 telemetry failures cannot interrupt a refresh or hide a storage outage", async () => {
+    const store = new MemorySessionStore();
+    const outage = new Error("metrics offline");
+    const onEvent = vi.fn(({ event }: { event: string }) => {
+      if (event === "token_refreshed") throw outage;
+    });
+    const onSessionMetric = vi
+      .fn()
+      .mockRejectedValue(outage)
+      .mockImplementationOnce(() => {
+        throw outage;
+      });
+    const { sdk, signIn } = await setup(
+      { expiresIn: 1 },
+      {
+        session: { secret: crypto.randomUUID(), store },
+        onSessionMetric,
+        onEvent,
+      },
+    );
+    const session = await signIn();
+    const read = sdk.withAuth(async ({ getAccessToken }) => {
+      await getAccessToken();
+      return new Response(null, { status: 204 });
+    });
+    expect((await read(authenticated(session))).status).toBe(204);
+    expect((await read(authenticated(session))).status).toBe(204);
+    expect(onEvent.mock.calls.filter(([e]) => e.event === "token_refreshed")).toHaveLength(1);
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("database offline"));
+    expect((await read(authenticated(session))).status).toBe(503);
+    expect(onSessionMetric).toHaveBeenLastCalledWith({ operation: "get", outcome: "error", durationMs: expect.any(Number) });
+  });
+
   it.each(["callback", "read", "refresh", "logout"])("SV-09/16 returns a private 503 for a store outage during %s", async (phase) => {
     const store = new MemorySessionStore();
     const { sdk, signIn } = await setup({ expiresIn: 1 }, { session: { secret: crypto.randomUUID(), store } });
@@ -739,11 +843,15 @@ describe("application policies", () => {
 
   it("applies signed back-channel logout to every shared session after a retryable store outage", async () => {
     const store = new MemorySessionStore();
+    const deletions: string[] = [];
     const { sdk, options, signIn, logoutToken } = await setup(
       {},
       {
         session: { secret: crypto.randomUUID(), store },
         backchannelLogout: true,
+        onSessionMetric: ({ operation, outcome }) => {
+          if (operation === "deleteBy") deletions.push(outcome);
+        },
       },
     );
     const receiver = createSigilen(options);
@@ -767,6 +875,9 @@ describe("application policies", () => {
     expect((await submit(event)).status).toBe(200);
     expect(await sdk.getSession(authenticated(session))).toBeNull();
     expect(await sdk.getSession(authenticated(second))).toBeNull();
+    expect(deletions).toEqual(["error", "success"]);
+    // The core repeats the idempotent store call before returning the duplicate-event response.
     expect((await submit(event)).status).toBe(400);
+    expect(deletions).toEqual(["error", "success", "success"]);
   });
 });

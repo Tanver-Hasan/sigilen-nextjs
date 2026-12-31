@@ -35,103 +35,138 @@ async function startReplica(t, env, name, port) {
   assert.ok(ready, `Replica ${name} did not start on ${port}`);
 }
 
-test("HTTPS proxy: two production servers share one strict token rotation and browser logout", { timeout: 60000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "next-replicas-"));
-  const key = join(dir, "key.pem"),
-    cert = join(dir, "cert.pem");
-  try {
-    execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=localhost",
-        "-addext",
-        "subjectAltName=IP:127.0.0.1",
-        "-keyout",
-        key,
-        "-out",
-        cert,
-      ],
-      { stdio: "ignore" },
-    );
-    const ca = readFileSync(cert);
-    const ports = { a: 3278, b: 3279 };
-    const proxy = createServer({ key: readFileSync(key), cert: ca }, (req, res) => {
-      const port = ports[req.headers["x-test-replica"] === "b" ? "b" : "a"];
-      const upstream = forward(
-        { host: "127.0.0.1", port, method: req.method, path: req.url, headers: { ...req.headers, "x-forwarded-proto": "https" } },
-        (reply) => {
-          res.writeHead(reply.statusCode, reply.headers);
-          reply.pipe(res);
-        },
+const postgres = process.argv.includes("--postgres");
+
+test(
+  `SV-07/10/13/16 HTTPS replicas: key rollout, one rotation and logout (${postgres ? "PostgreSQL" : "SQLite"})`,
+  { timeout: 60000 },
+  async (t) => {
+    if (postgres) assert.ok(process.env.SIGILEN_TEST_POSTGRES_PORT && process.env.SIGILEN_TEST_POSTGRES_PASSWORD, "PostgreSQL required");
+    const dir = mkdtempSync(join(tmpdir(), "next-replicas-"));
+    const key = join(dir, "key.pem"),
+      cert = join(dir, "cert.pem");
+    try {
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-days",
+          "1",
+          "-subj",
+          "/CN=localhost",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1",
+          "-keyout",
+          key,
+          "-out",
+          cert,
+        ],
+        { stdio: "ignore" },
       );
-      upstream.on("error", () => res.writeHead(502).end());
-      req.pipe(upstream);
-    });
-    proxy.listen(0, "127.0.0.1");
-    await once(proxy, "listening");
-    t.after(() => new Promise((resolve) => proxy.close(resolve)));
-    const origin = `https://127.0.0.1:${proxy.address().port}`;
-    const fixture = await startIssuer(origin, { expiresIn: 1 });
-    t.after(fixture.close);
-    const env = {
-      FIXTURE_ORIGIN: origin,
-      FIXTURE_ISSUER: fixture.issuer,
-      FIXTURE_CLIENT: fixture.clientId,
-      FIXTURE_SECRET: fixture.clientSecret,
-      FIXTURE_SESSION: fixture.secret,
-      FIXTURE_DATABASE: join(dir, "sessions.sqlite"),
-    };
-    await Promise.all(Object.entries(ports).map(([name, port]) => startReplica(t, env, name, port)));
-    async function call(replica, path, cookie = "", method = "GET") {
-      const url = new URL(path, origin);
-      assert.ok(url.origin === origin);
-      const req = request(url, { method, ca, headers: { origin, cookie, "x-test-replica": replica }, signal: AbortSignal.timeout(15000) });
-      req.end();
-      const [response] = await once(req, "response");
-      let body = "";
-      for await (const part of response) body += part;
-      assert.match(response.headers["cache-control"] ?? "", /\bno-store\b/);
-      return { status: response.statusCode, headers: response.headers, body };
+      const ca = readFileSync(cert);
+      const ports = { a: 3278, b: 3279 };
+      const proxy = createServer({ key: readFileSync(key), cert: ca }, (req, res) => {
+        const port = ports[req.headers["x-test-replica"] === "b" ? "b" : "a"];
+        const upstream = forward(
+          { host: "127.0.0.1", port, method: req.method, path: req.url, headers: { ...req.headers, "x-forwarded-proto": "https" } },
+          (reply) => {
+            res.writeHead(reply.statusCode, reply.headers);
+            reply.pipe(res);
+          },
+        );
+        upstream.on("error", () => res.writeHead(502).end());
+        req.pipe(upstream);
+      });
+      proxy.listen(0, "127.0.0.1");
+      await once(proxy, "listening");
+      t.after(() => new Promise((resolve) => proxy.close(resolve)));
+      const origin = `https://127.0.0.1:${proxy.address().port}`;
+      const fixture = await startIssuer(origin, { expiresIn: 1 });
+      t.after(fixture.close);
+      const env = {
+        FIXTURE_ORIGIN: origin,
+        FIXTURE_ISSUER: fixture.issuer,
+        FIXTURE_CLIENT: fixture.clientId,
+        FIXTURE_SECRET: fixture.clientSecret,
+        FIXTURE_DATABASE: join(dir, "sessions.sqlite"),
+        ...(postgres && {
+          SIGILEN_TEST_POSTGRES_PORT: process.env.SIGILEN_TEST_POSTGRES_PORT,
+          SIGILEN_TEST_POSTGRES_PASSWORD: process.env.SIGILEN_TEST_POSTGRES_PASSWORD,
+        }),
+      };
+      const keys = [fixture.secret, crypto.randomUUID()];
+      await Promise.all(
+        Object.entries(ports).map(([name, port]) =>
+          startReplica(t, { ...env, FIXTURE_SESSION: JSON.stringify(name === "a" ? keys : [...keys].reverse()) }, name, port),
+        ),
+      );
+      async function call(replica, path, cookie = "", method = "GET", form) {
+        const url = new URL(path, origin);
+        assert.ok(url.origin === origin);
+        const headers = { origin, cookie, "x-test-replica": replica };
+        if (form) headers["content-type"] = "application/x-www-form-urlencoded";
+        const req = request(url, { method, ca, headers, signal: AbortSignal.timeout(15000) });
+        req.end(form?.toString());
+        const [response] = await once(req, "response");
+        let body = "";
+        for await (const part of response) body += part;
+        assert.match(response.headers["cache-control"] ?? "", /\bno-store\b/);
+        assert.match(response.headers["cache-control"] ?? "", /\bprivate\b/);
+        assert.equal(response.headers["referrer-policy"], "no-referrer");
+        return { status: response.statusCode, headers: response.headers, body };
+      }
+      async function signIn() {
+        const begin = await call("a", "/api/auth/login");
+        assert.equal(begin.status, 302);
+        assert.ok(new URL(begin.headers.location).origin === fixture.issuer);
+        const authorize = await fetch(begin.headers.location, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+        assert.equal(authorize.status, 302);
+        const txn = begin.headers["set-cookie"].map((c) => c.split(";")[0]).join("; ");
+        const callback = await call("b", authorize.headers.get("location"), txn);
+        assert.equal(callback.status, 302);
+        const session = callback.headers["set-cookie"].find((c) => c.startsWith("__Host-sigilen_session="));
+        assert.ok(
+          session &&
+            /; Secure/i.test(session) &&
+            /; HttpOnly/i.test(session) &&
+            /; SameSite=Lax/i.test(session) &&
+            !/; Domain=/i.test(session),
+        );
+        return session.split(";")[0];
+      }
+      const cookie = await signIn();
+      const read = (replica) => call(replica, "/api/protected", cookie);
+      const replies = await Promise.all([read("a"), read("b")]);
+      assert.deepEqual(
+        replies.map((r) => r.status),
+        [200, 200],
+      );
+      assert.deepEqual(
+        replies.map((r) => JSON.parse(r.body)),
+        [
+          { sub: "demo-user", replica: "a" },
+          { sub: "demo-user", replica: "b" },
+        ],
+      );
+      assert.equal(fixture.refreshRequests(), 1);
+      assert.equal((await call("b", "/api/auth/logout", cookie, "POST")).status, 302);
+      for (const name of ["a", "b"]) assert.equal((await read(name)).status, 401);
+      const first = await signIn();
+      const second = await signIn();
+      assert.equal((await call("a", "/api/protected", first)).status, 200);
+      assert.equal((await call("b", "/api/protected", second)).status, 200);
+      const form = new URLSearchParams({ logout_token: await fixture.logoutToken() });
+      assert.equal((await call("a", "/api/auth/backchannel-logout", "", "POST", form)).status, 200);
+      for (const name of ["a", "b"]) {
+        for (const session of [first, second]) assert.equal((await call(name, "/api/protected", session)).status, 401);
+      }
+    } finally {
+      // Register last, after the server teardown hooks close their SQLite handles.
+      t.after(() => rmSync(dir, { recursive: true }));
     }
-    const begin = await call("a", "/api/auth/login");
-    assert.equal(begin.status, 302);
-    assert.ok(new URL(begin.headers.location).origin === fixture.issuer);
-    const authorize = await fetch(begin.headers.location, { redirect: "manual", signal: AbortSignal.timeout(5000) });
-    assert.equal(authorize.status, 302);
-    const txn = begin.headers["set-cookie"].map((c) => c.split(";")[0]).join("; ");
-    const callback = await call("b", authorize.headers.get("location"), txn);
-    assert.equal(callback.status, 302);
-    const session = callback.headers["set-cookie"].find((c) => c.startsWith("__Host-sigilen_session="));
-    assert.ok(
-      session && /; Secure/i.test(session) && /; HttpOnly/i.test(session) && /; SameSite=Lax/i.test(session) && !/; Domain=/i.test(session),
-    );
-    const cookie = session.split(";")[0];
-    const read = (replica) => call(replica, "/api/protected", cookie);
-    const replies = await Promise.all([read("a"), read("b")]);
-    assert.deepEqual(
-      replies.map((r) => r.status),
-      [200, 200],
-    );
-    assert.deepEqual(
-      replies.map((r) => JSON.parse(r.body)),
-      [
-        { sub: "demo-user", replica: "a" },
-        { sub: "demo-user", replica: "b" },
-      ],
-    );
-    assert.equal(fixture.refreshRequests(), 1);
-    assert.equal((await call("b", "/api/auth/logout", cookie, "POST")).status, 302);
-    for (const name of ["a", "b"]) assert.equal((await read(name)).status, 401);
-  } finally {
-    // Register last, after the server teardown hooks close their SQLite handles.
-    t.after(() => rmSync(dir, { recursive: true }));
-  }
-});
+  },
+);

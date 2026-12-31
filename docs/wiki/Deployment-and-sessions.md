@@ -40,6 +40,29 @@ Use persistent shared storage with expiration and restricted access. Never keep 
 
 With no `sessionTransaction`, the SDK deduplicates refreshes only within one server instance. A shared session table without coordination is not sufficient. The local SQLite test serializes every writer, so it demonstrates correctness for that fixture, not production throughput or multi-host durability.
 
+### PostgreSQL adapter (alpha.1)
+
+`@sigilen/nextjs/postgres` is an optional server-only entry point. Install `pg` in your Node.js app. Apply the package's `postgres.sql` migration once as the schema owner, not on each app start. Give the app role only schema usage and table `SELECT`, `INSERT`, `UPDATE` and `DELETE`. Use a shared writable primary, not a read replica.
+
+```ts
+import { createPostgresSessionStore } from "@sigilen/nextjs/postgres";
+import { createSigilen, type SigilenOptions } from "@sigilen/nextjs/server";
+import type { Pool } from "pg";
+
+export function configureAuth(options: SigilenOptions, pool: Pool) {
+  const { store, sessionTransaction } = createPostgresSessionStore(pool, options);
+  return createSigilen({ ...options, session: { ...options.session, store }, sessionTransaction });
+}
+```
+
+Create the pool once per process. Set finite `connectionTimeoutMillis`, `statement_timeout` and `idle_in_transaction_session_timeout` (the last must cover an issuer round trip). Register a pool `error` handler for idle connections. Configure TLS with certificate verification. Rows and backups contain sensitive session material in JSONB; use encrypted storage, restricted access and redacted logs. Expired sessions are ignored on read. Schedule removal of expired rows using the `expires_at` index and your retention policy.
+
+The adapter locks one `(issuer, client_id, id)` row at a time with a five-second transaction lock timeout. A database outage during a protected read, token write, callback or logout returns a private `503` with the default handlers. `getSession()` throws on unavailable storage rather than returning a signed-out snapshot. Do not replay a failed mutation or refresh: after an uncertain commit the issuer may already have rotated the token. Restore connectivity, check state and require fresh sign-in if needed.
+
+### Session key rotation
+
+Use explicit `session.secret` arrays. First deploy `[old, next]` to **all** replicas so both keys are readable. Then roll out `[next, old]`: only the first key encrypts new cookies. Keep the previous key until old sessions and in-flight login transactions expire, or plan a forced sign-in. Finally deploy `[next]`. For suspected key compromise, retire the compromised key immediately instead of using an overlap period.
+
 ## Signed back-channel logout
 
 **Alpha.1 only.** To let the issuer invalidate application sessions without a browser visit:

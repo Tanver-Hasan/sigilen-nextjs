@@ -12,6 +12,18 @@ jobs:
         node: [22, 24, 26]
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: sigilen_test
+          POSTGRES_DB: sigilen_test
+          POSTGRES_PASSWORD: test-${{ github.run_id }}-${{ matrix.node }}
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U sigilen_test -d sigilen_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -24,3 +36,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
       - run: pnpm test:replicas
+      - run: pnpm test:postgres
+        env:
+          SIGILEN_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          SIGILEN_TEST_POSTGRES_PASSWORD: test-${{ github.run_id }}-${{ matrix.node }}

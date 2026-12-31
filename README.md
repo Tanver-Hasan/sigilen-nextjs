@@ -144,6 +144,29 @@ For OIDC back-channel logout, supply `backchannelLogout: true` and `session: { s
 
 For multiple replicas, shared storage alone does not serialize refresh-token rotation. Supply the top-level `sessionTransaction` option alongside `session.store` to run each session operation under your store's exclusive lock. The store must lock before reading the session, keep the lock through any writes, and release it only after commit. Run the supplied callback exactly once; never automatically retry a transaction containing an issuer request. Without this option refresh coordination is process-local. See [Deployment and sessions](docs/wiki/Deployment-and-sessions.md) for the full contract.
 
+### PostgreSQL sessions (optional, Node.js)
+
+For a multi-replica app using PostgreSQL, install `pg` in the app (`@types/pg` for TypeScript). Apply [postgres.sql](postgres.sql) once as the schema owner. The SDK does not migrate the database or create connections. Use one application-owned pool per process, pointing to the same writable database.
+
+```ts
+import type { Pool } from "pg";
+import { createPostgresSessionStore } from "@sigilen/nextjs/postgres";
+import { createSigilen, type SigilenOptions } from "@sigilen/nextjs/server";
+
+// Call once at runtime with your server configuration and an existing pool.
+export function configureAuth(options: SigilenOptions, pool: Pool) {
+  const { store, sessionTransaction } = createPostgresSessionStore(pool, options);
+  return createSigilen({
+    ...options,
+    session: { ...options.session, store },
+    sessionTransaction,
+    backchannelLogout: true,
+  });
+}
+```
+
+Always use both returned values. Register the back-channel logout URL before enabling it. Stored JSON contains bearer credentials, **not** just public claims. Restrict database and backup access, encrypt transport and storage, disable parameter logging and schedule expiry cleanup. Configure finite pool and query timeouts, handle idle pool errors, and monitor `503` responses. See [Deployment and sessions](docs/wiki/Deployment-and-sessions.md) for rollout and recovery.
+
 ## Checks
 
 ```sh
@@ -154,6 +177,8 @@ pnpm check  # lint, format, both typechecks, unit tests, production build, Chrom
 `pnpm test:e2e` builds the example and manages its own loopback server on port 3217. No second terminal is required.
 
 `pnpm test:replicas` builds a separate production fixture and checks two Next.js processes behind a local HTTPS proxy with shared SQLite and a strict single-use test issuer. It requires Node 22.13+ with `node:sqlite`, OpenSSL with `-addext`, and free ports 3278 and 3279. It does not connect to staging.
+
+`pnpm test:postgres` requires a **fresh disposable** loopback PostgreSQL database and user both named `sigilen_test`. Set `SIGILEN_TEST_POSTGRES_PORT` and `SIGILEN_TEST_POSTGRES_PASSWORD` in the test process. It creates the schema, tests row locking, rollback, expiry and issuer/client isolation, then runs the HTTPS replica test on PostgreSQL. It refuses an existing table. Use a new database for each run; CI supplies a disposable service.
 
 `pnpm test:local` is a maintainer-only mutation suite. Set `SIGILEN_LOCAL_FIXTURE` to the absolute path of the trusted Sigilen test fixture module. It runs code from that file, not an issuer URL. It creates and deletes disposable local accounts and uses simulated email and SMS. Never point it at a deployed service. It is separate from `pnpm check`.
 

@@ -515,6 +515,51 @@ describe("My Account", () => {
 });
 
 describe("application policies", () => {
+  it.each(["callback", "read", "refresh", "logout"])("SV-09/16 returns a private 503 for a store outage during %s", async (phase) => {
+    const store = new MemorySessionStore();
+    const { sdk, signIn } = await setup({ expiresIn: 1 }, { session: { secret: crypto.randomUUID(), store } });
+    const outage = new Error("private database details");
+    if (phase === "callback") vi.spyOn(store, "set").mockRejectedValueOnce(outage);
+    const signedIn = await signIn();
+    const handler = vi.fn(async ({ getAccessToken }: { getAccessToken: () => Promise<unknown> }) => {
+      await getAccessToken();
+      return new Response("protected");
+    });
+    let response = signedIn;
+    if (phase === "logout") {
+      vi.spyOn(store, "delete").mockRejectedValueOnce(outage);
+      response = await sdk.handlers.POST(
+        new Request(`${baseUrl}/api/auth/logout`, { method: "POST", headers: { cookie: cookie(signedIn), origin: baseUrl } }),
+      );
+    } else if (phase !== "callback") {
+      vi.spyOn(store, phase === "read" ? "get" : "set").mockRejectedValueOnce(outage);
+      response = await sdk.withAuth(handler)(authenticated(signedIn));
+    }
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.has("location")).toBe(false);
+    expect(await response.json()).toEqual({ error: "service_unavailable", requestId: expect.any(String) });
+    if (phase === "read") {
+      expect(handler).not.toHaveBeenCalled();
+      expect((await sdk.withAuth(handler)(authenticated(signedIn))).status).toBe(200);
+    }
+  });
+
+  it("SV-07 accepts in-flight sign-ins during a key rollout and signs new cookies with the primary key", async () => {
+    const { sdk, options, login, signIn } = await setup();
+    const existing = await signIn();
+    const pending = await login();
+    const next = crypto.randomUUID();
+    const rotating = createSigilen({ ...options, session: { secret: [next, String(options.session.secret)] } });
+    const final = createSigilen({ ...options, session: { secret: next } });
+    expect(await rotating.getSession(authenticated(existing))).not.toBeNull();
+    const completed = await rotating.handlers.GET(new Request(pending.callback, { headers: pending.headers }));
+    expect(completed.status).toBe(302);
+    expect(await final.getSession(authenticated(completed))).not.toBeNull();
+    expect(await final.getSession(authenticated(existing))).toBeNull();
+    expect(await sdk.getSession(authenticated(completed))).toBeNull();
+  });
+
   it("serializes rotation across replicas and re-reads the stored grant after waiting", async () => {
     let queue = Promise.resolve();
     let transactions = 0;

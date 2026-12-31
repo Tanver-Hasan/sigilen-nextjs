@@ -6,6 +6,7 @@ import {
   SigilenServerError,
   type LoginOptions,
   type RequestAuth,
+  type SessionStore,
   type SigilenServerOptions,
 } from "@sigilen/server";
 import { headers } from "next/headers";
@@ -75,6 +76,37 @@ function privateResponse(response: Response) {
   return response;
 }
 
+class StorageUnavailable extends SigilenServerError {
+  constructor() {
+    super("service_unavailable", 503, "Session storage unavailable.");
+  }
+}
+
+async function storageOperation<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    // Driver exceptions can include connection strings and SQL parameters.
+    throw new StorageUnavailable();
+  }
+}
+
+function protectedStore(store: SessionStore): SessionStore {
+  const wrapped: SessionStore = {
+    get: (id) => storageOperation(() => store.get(id)),
+    set: (id, session, expires) => storageOperation(() => store.set(id, session, expires)),
+    delete: (id) => storageOperation(() => store.delete(id)),
+  };
+  if (typeof store.deleteBy === "function") {
+    wrapped.deleteBy = (criteria) =>
+      storageOperation(() => {
+        if (!store.deleteBy) throw new StorageUnavailable();
+        return store.deleteBy(criteria);
+      });
+  }
+  return wrapped;
+}
+
 function configure(options: SigilenOptions) {
   const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, ...config } = options;
   if (sessionTransaction !== undefined && (!config.session.store || typeof sessionTransaction !== "function")) {
@@ -85,8 +117,12 @@ function configure(options: SigilenOptions) {
   const resources = new Set(config.resources);
   if (scopes.length) resources.add(myAccountAudience(config.issuer));
   const server = createSigilenServer({
-    onError: (error) => failure(error instanceof SigilenServerError && error.status === 503 ? 503 : 400, "authentication_failed"),
+    onError: (error) =>
+      error instanceof StorageUnavailable
+        ? failure(503, "service_unavailable")
+        : failure(error instanceof SigilenServerError && error.status === 503 ? 503 : 400, "authentication_failed"),
     ...config,
+    session: config.session.store ? { ...config.session, store: protectedStore(config.session.store) } : config.session,
     scope: [...new Set([...scope.split(/\s+/), ...scopes])].join(" "),
     resources: [...resources],
     routes: { ...routes, backchannelLogout: backchannelLogout ? "/api/auth/backchannel-logout" : false },
@@ -98,12 +134,7 @@ function configure(options: SigilenOptions) {
     throw new TypeError("postLogoutRedirectUri must stay on the application origin");
   }
   async function transaction<T>(work: () => Promise<T>): Promise<T> {
-    if (!sessionTransaction) return work();
-    try {
-      return await sessionTransaction(work);
-    } catch {
-      throw new SigilenServerError("service_unavailable", 503, "Session storage unavailable.");
-    }
+    return sessionTransaction ? storageOperation(() => sessionTransaction(work)) : work();
   }
   return { server, login, origin, scopes, transaction, coordinated: !!sessionTransaction };
 }
@@ -231,7 +262,7 @@ export function createSigilen(options?: SigilenOptions) {
             return { current, token: await checkedToken(current)(options) };
           } catch (error) {
             // A refused refresh can delete the session. Commit that deletion before reporting it.
-            if (error instanceof SigilenServerError) return { current, error };
+            if (error instanceof SigilenServerError && !(error instanceof StorageUnavailable)) return { current, error };
             throw error;
           }
         });

@@ -59,6 +59,10 @@ type Session = {
 | `ServerAccount`, `AccountScope`, `HostedAccountPage` | Account client and configuration types |
 | `AccountProfile`, `AccountSession`, `AuthenticationMethod`, `AccountConsent`, `AccountIdentity` | Typed account responses |
 
+## PostgreSQL (alpha.1)
+
+`createPostgresSessionStore(pool, { issuer, clientId })` from `@sigilen/nextjs/postgres` returns `{ store, sessionTransaction }`. Supply both to the same `createSigilen` instance. See [Deployment and sessions](Deployment-and-sessions.md) for the schema and pool configuration.
+
 ## Client
 
 `SigilenProvider` takes `{ session: Session | null, children: ReactNode }`. Hooks must be used inside its tree.

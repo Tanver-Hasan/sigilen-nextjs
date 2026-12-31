@@ -113,6 +113,14 @@ The follow-up to `ee2313c` passed `pnpm check` on Node 26.14.0 (60 SDK tests, th
 
 The multi-process test uses SQLite's single-writer lock and a simulated issuer. The real-tenant rotation scenario uses two SDK instances within one process. Neither validates a multi-host database, lock failure during a token exchange, the deployed proxy, physical authenticators, real message delivery or a staging tenant.
 
+### Production store follow-up
+
+On Node 26.14.0, `pnpm check` passed 70 SDK tests, three staging configuration tests, lint, formatting, type checks, the Chromium production example and package checks. The packed artifact now includes the MIT license, optional `/postgres` entry and `postgres.sql`. Store failure tests cover callback, read, refresh persistence and logout. Transaction unit tests simulate failed commit, aborted transaction, rollback failure and connection loss.
+
+`pnpm test:replicas` passed with shared SQLite, different primary session keys on the two processes, one strict rotation, browser logout and signed back-channel logout of two independent sessions. The test checks private non-cacheable responses and the no-referrer policy through the TLS proxy.
+
+`pnpm test:postgres` uses a fresh PostgreSQL service, not the deployment database. Its contract checks and two-process run must pass separately from SQLite. Neither a disposable service nor the local key rollover test establishes production failover, capacity or deployment approval. The staging preflight still lacks the application and issuer origins, disposable user and both read scopes.
+
 ## Release gates
 
 1. **Blocker: tenant integration.** Use an authorized staging client with exact callback, account-return and logout URLs. Grant `account:profile:read account:sessions:read`, set matching environment values and run `pnpm test:staging`. This requires both reads; a denied account API response is not a pass. Verify a changed profile is fetched afresh and revoked access is refused. Test consent, step-up and each enabled write on disposable accounts only. Validate actual token size against the deployment's cookie/header limits.

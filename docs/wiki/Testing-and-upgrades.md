@@ -9,13 +9,14 @@ pnpm exec playwright install chromium
 
 **Alpha.0, default branch:** run `pnpm typecheck`, `pnpm test` and `pnpm build:example`. Start `pnpm demo` and leave it running on `127.0.0.1:3000`. Run `pnpm test:e2e` in a second terminal, then stop the demo.
 
-**Alpha.1 candidate:** use `pnpm check` followed by `pnpm test:replicas` to match the SDK workflow. The first command runs lint and format checks, SDK type checking, unit tests, the production example build, Chromium, example type checking and package inspection. Its browser test starts its own loopback server on port `3217`. You do not need `pnpm demo` running.
+**Alpha.1 candidate:** run `pnpm check` followed by `pnpm test:replicas`. CI also runs `pnpm test:postgres` with a disposable database. The first command runs lint and format checks, SDK type checking, unit tests, the production example build, Chromium, example type checking and package inspection. Its browser test starts its own loopback server on port `3217`. You do not need `pnpm demo` running.
 
 | Candidate command | What it verifies |
 | --- | --- |
 | `pnpm test` | SDK behavior, including session handling, organization checks and account API contracts |
 | `pnpm test:e2e` | The production Next.js sample with a simulated issuer |
 | `pnpm test:replicas` | Two production processes, a loopback HTTPS proxy, strict refresh rotation and shared SQLite. Requires Node 22.13+, OpenSSL with `-addext` and ports 3278 and 3279 |
+| `pnpm test:postgres` | Row locking, rollback, expiry, issuer and client isolation, then the same replica flow on PostgreSQL. Requires a new loopback database and role both named `sigilen_test`, `SIGILEN_TEST_POSTGRES_PORT` and `SIGILEN_TEST_POSTGRES_PASSWORD` |
 | `pnpm test:local` | Maintainer-only account mutations on new disposable local accounts, including deletion. Requires the trusted private test fixture module via `SIGILEN_LOCAL_FIXTURE` |
 | `pnpm test:package` | Packed runtime, declarations, public entries and the exclusion of demo/test files |
 | `pnpm test:tenant` | A running example against a configured test tenant; without account scopes expects an account API denial |

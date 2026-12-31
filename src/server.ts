@@ -1,10 +1,19 @@
 import "server-only";
-import { AuthError, hostedAccountUrl, myAccountAudience, type AccountScope, type HostedAccountPage } from "@sigilen/auth";
+import {
+  AuthError,
+  hostedAccountUrl,
+  myAccountAudience,
+  ORGANIZATION_SECTIONS,
+  type AccountScope,
+  type HostedAccountPage,
+  type OrganizationApi,
+  type OrganizationPortalSection,
+} from "@sigilen/auth";
 import {
   createSigilenServer,
   sanitizeReturnTo,
   SigilenServerError,
-  type LoginOptions,
+  type LoginOptions as CoreLoginOptions,
   type RequestAuth,
   type SessionStore,
   type SigilenServerOptions,
@@ -12,6 +21,18 @@ import {
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { accountScopes, checkedToken, requestAccount, type ServerAccount } from "./account.js";
+import {
+  allowed,
+  bindPolicy,
+  checkClaims,
+  enforce,
+  requestedAcr,
+  type AccessPolicy,
+  type AssuranceLevel,
+  type Permission,
+  type PermissionCheck,
+} from "./authorization.js";
+import { resourceClient, type BoundClient, type FetchWithAuth } from "./resources.js";
 import { snapshot, type Session } from "./session.js";
 
 export { ACCOUNT_SCOPES, accountReturnHint, withoutAccountResult, myAccountAudience } from "@sigilen/auth";
@@ -27,6 +48,18 @@ export type {
 export type { ServerAccount } from "./account.js";
 export type { SessionStore, StoredSession } from "@sigilen/server";
 export type { Session } from "./session.js";
+export type { AccessPolicy, AssuranceLevel, Permission, PermissionCheck } from "./authorization.js";
+export { createAuthZenCheck } from "./authorization.js";
+export type { BoundClient, FetchWithAuth } from "./resources.js";
+export type AuthorizationDetail = { readonly type: string; readonly [field: string]: unknown };
+export type LoginOptions = CoreLoginOptions & { authorizationDetails?: readonly AuthorizationDetail[] };
+export type GrantApi = ReturnType<typeof createSigilenServer> extends { grants: infer G } ? G : unknown;
+export type { OrganizationApi, OrganizationPortalSection } from "@sigilen/auth";
+
+export interface Membership {
+  id: string;
+  name: string;
+}
 
 export interface SessionMetric {
   readonly operation: "get" | "set" | "delete" | "deleteBy" | "transaction";
@@ -35,7 +68,14 @@ export interface SessionMetric {
 }
 
 export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
+  dpopKey?: CryptoKeyPair;
+  jar?: { key: CryptoKey; kid: string };
+  responseMode?: "query" | "query.jwt" | "form_post.jwt";
   login?: Omit<LoginOptions, "screen" | "returnTo">;
+  checkPermission?: PermissionCheck;
+  listOrganizations?: (session: Session) => Promise<readonly Membership[]>;
+  /** Supply an existing server-side DPoP client bound to this issuer, session and user. Never falls back to bearer. */
+  boundClient?: (session: Session, request: Request) => Promise<BoundClient | null>;
   accountScopes?: readonly AccountScope[];
   backchannelLogout?: boolean;
   /** Run once with exclusive store access from the first session read through persistence. Never retry work. */
@@ -46,6 +86,9 @@ export type SigilenOptions = Omit<SigilenServerOptions, "routes"> & {
 
 export interface ProtectedContext {
   session: Session;
+  can: (permission: Permission) => Promise<boolean>;
+  fetchWithAuth: FetchWithAuth;
+  organizationApi: () => OrganizationApi;
   getAccessToken: RequestAuth["getAccessToken"];
   account: ServerAccount;
 }
@@ -152,9 +195,25 @@ function validateSessionPolicy({ session, clientAuth }: SigilenOptions) {
   }
 }
 
+function advanced(server: ReturnType<typeof createSigilenServer>): GrantApi {
+  if (!("grants" in server) || !server.grants) throw new TypeError("This option requires the advanced authorization server SDK.");
+  return server.grants as GrantApi;
+}
+
 function configure(options: SigilenOptions) {
   validateSessionPolicy(options);
-  const { login, accountScopes: requested = [], backchannelLogout, sessionTransaction, onSessionMetric, onEvent, ...config } = options;
+  const {
+    login,
+    accountScopes: requested = [],
+    backchannelLogout,
+    sessionTransaction,
+    onSessionMetric,
+    onEvent,
+    checkPermission,
+    listOrganizations,
+    boundClient,
+    ...config
+  } = options;
   if (sessionTransaction !== undefined && (!config.session.store || typeof sessionTransaction !== "function")) {
     throw new TypeError("sessionTransaction requires a function and a shared session store");
   }
@@ -174,6 +233,9 @@ function configure(options: SigilenOptions) {
     resources: [...resources],
     routes: { ...routes, backchannelLogout: backchannelLogout ? "/api/auth/backchannel-logout" : false },
   });
+  if (config.dpopKey || config.jar || (config.responseMode && config.responseMode !== "query") || login?.authorizationDetails !== undefined)
+    advanced(server);
+  if (config.dpopKey && boundClient) throw new TypeError("Choose either native DPoP or an external bound client.");
   const origin = new URL(server.options.baseUrl).origin;
   if (origin !== server.options.baseUrl) throw new TypeError("baseUrl must be an origin without a path");
   const logout = new URL(server.options.postLogoutRedirectUri);
@@ -183,26 +245,18 @@ function configure(options: SigilenOptions) {
   async function transaction<T>(work: () => Promise<T>): Promise<T> {
     return sessionTransaction ? storageOperation(onSessionMetric, "transaction", () => sessionTransaction(work)) : work();
   }
-  return { server, login, origin, scopes, transaction, coordinated: !!sessionTransaction };
-}
-
-type OrganizationRequirement = { organizationId: string; role?: string };
-
-function organizationPolicy(requirement?: OrganizationRequirement): OrganizationRequirement | undefined {
-  if (requirement === undefined) return undefined;
-  const { organizationId, role } = requirement;
-  if (!organizationId?.trim() || (role !== undefined && !role.trim())) {
-    throw new TypeError("An organization guard requires a nonblank organizationId and, if provided, a nonblank role.");
-  }
-  return role === undefined ? { organizationId } : { organizationId, role };
-}
-
-function permits(session: Session, organization?: OrganizationRequirement) {
-  return (
-    !organization ||
-    (session.organization?.id === organization.organizationId &&
-      (organization.role === undefined || session.organization.roles.includes(organization.role)))
-  );
+  return {
+    server,
+    login,
+    origin,
+    scopes,
+    transaction,
+    checkPermission,
+    listOrganizations,
+    boundClient,
+    coordinated: !!sessionTransaction,
+    formPost: config.responseMode === "form_post.jwt",
+  };
 }
 
 function authFailure(error: unknown) {
@@ -237,9 +291,63 @@ export function createSigilen(options?: SigilenOptions) {
     return hostedAccountUrl(server.options.issuer, page, server.options.clientId, `${origin}/`);
   }
 
+  /** Accept only the original issuer's invitation link. Do not copy its token into the app's return path. */
+  function acceptInvitation(link: string) {
+    const url = new URL(link);
+    const issuer = config().server.options.issuer;
+    if (
+      url.origin !== issuer ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/accept-invitation" ||
+      url.hash ||
+      url.searchParams.size !== 1 ||
+      !url.searchParams.get("token")
+    )
+      throw new TypeError("Invalid hosted invitation");
+    return privateResponse(new Response(null, { status: 303, headers: { location: url.href } }));
+  }
+
+  function organizationPortalUrl(input: { organizationId: string; section?: OrganizationPortalSection; returnTo?: string }) {
+    const { server, origin } = config();
+    const { organizationId, section = "overview", returnTo } = input;
+    if (!organizationId.trim() || (section !== "overview" && !ORGANIZATION_SECTIONS.includes(section)))
+      throw new TypeError("Invalid portal destination");
+    const url = new URL("/org-portal/go", server.options.issuer);
+    url.searchParams.set("organization", organizationId);
+    url.searchParams.set("section", section);
+    if (returnTo !== undefined) {
+      const target = new URL(returnTo, origin);
+      if (target.protocol !== "https:" || target.origin !== origin || sanitizeReturnTo(returnTo) !== returnTo)
+        throw new TypeError("Invalid portal return path");
+      url.searchParams.set("return_to", target.href);
+    }
+    return url.href;
+  }
+
+  async function authorize(request: Request, input: LoginOptions = {}) {
+    const { origin, server, login } = config();
+    if (input.authorizationDetails !== undefined) advanced(server);
+    if (!["GET", "POST"].includes(request.method)) return privateResponse(failure(405, "method_not_allowed"));
+    if (request.method === "POST" && request.headers.get("origin") !== origin) return privateResponse(failure(403, "forbidden"));
+    const response = await server.login(request, { ...login, ...input, returnTo: sanitizeReturnTo(input.returnTo) }).catch(authFailure);
+    return privateResponse(new Response(response.body, response));
+  }
+
+  function stepUp(
+    request: Request,
+    { assuranceLevel, maxAge = 0, returnTo = "/" }: { assuranceLevel: AssuranceLevel; maxAge?: number; returnTo?: string },
+  ) {
+    bindPolicy({ maxAuthenticationAge: maxAge });
+    return authorize(request, { prompt: "login", maxAge, returnTo, acrValues: [requestedAcr(assuranceLevel)] });
+  }
+
   async function handle(request: Request): Promise<Response> {
     const { server, origin, login, transaction } = config();
     const { pathname, searchParams } = new URL(request.url);
+    if (pathname === routes.callback && config().formPost) {
+      return request.method === "POST" ? server.callback(request) : failure(405, "method_not_allowed");
+    }
     if (pathname === server.options.routes.backchannelLogout) {
       return request.method === "POST" ? server.backchannelLogout(request) : failure(405, "method_not_allowed");
     }
@@ -266,28 +374,75 @@ export function createSigilen(options?: SigilenOptions) {
   }
 
   /** Read-only: Server Components cannot persist rolling or refreshed cookies. */
-  async function getSession(request?: Request): Promise<Session | null> {
+  async function readSession(request?: Request, policy?: AccessPolicy): Promise<Session | null> {
     // Signal dynamic rendering before reading runtime-only configuration.
     const source = request?.headers ?? (await headers());
-    const { server, origin, transaction } = config();
+    const { server, origin, transaction, checkPermission } = config();
     const input = request ?? new Request(origin, { headers: { cookie: source.get("cookie") ?? "" } });
-    return snapshot(await transaction(() => server.forRequest(input)), server.options.issuer);
+    const auth = await transaction(() => server.forRequest(input));
+    const session = snapshot(auth, server.options.issuer);
+    if (session && policy) await enforce(auth, session, policy, checkPermission);
+    return session;
   }
 
-  async function requireSession(returnTo = "/"): Promise<Session> {
-    const session = await getSession();
+  function getSession(request?: Request) {
+    return readSession(request);
+  }
+
+  async function requireSession(input: string | (AccessPolicy & { returnTo?: string }) = "/"): Promise<Session> {
+    const returnTo = typeof input === "string" ? input : input.returnTo;
+    const session = await readSession(undefined, typeof input === "string" ? undefined : bindPolicy(input));
     if (!session) redirect(`${routes.login}?returnTo=${encodeURIComponent(sanitizeReturnTo(returnTo))}`);
     return session;
   }
 
+  async function can(permission: Permission, request?: Request) {
+    const session = await getSession(request);
+    return session !== null && allowed(config().checkPermission, session, permission);
+  }
+
+  function withAction<Args extends unknown[], Result>(
+    handler: (session: Session, ...args: Args) => Promise<Result>,
+    policy: AccessPolicy = {},
+  ) {
+    const requirement = bindPolicy(policy);
+    return async (...args: Args) => {
+      const source = await headers();
+      const { origin } = config();
+      if (source.get("origin") !== origin) throw new SigilenServerError("forbidden", 403, "Access denied.");
+      const session = await readSession(new Request(origin, { headers: source }), requirement);
+      if (!session) throw new SigilenServerError("login_required", 401, "Sign in again.");
+      return handler(session, ...args);
+    };
+  }
+
+  async function list(request?: Request) {
+    const session = await getSession(request);
+    if (!session) throw new SigilenServerError("login_required", 401, "Sign in again.");
+    const { listOrganizations } = config();
+    if (!listOrganizations) throw new TypeError("Provide listOrganizations to resolve current memberships.");
+    return (await listOrganizations(session)).map(({ id, name }) => ({ id, name }));
+  }
+
+  async function switchOrganization(request: Request, { organizationId, returnTo = "/" }: { organizationId: string; returnTo?: string }) {
+    if (request.method !== "POST") return privateResponse(failure(405, "method_not_allowed"));
+    if (request.headers.get("origin") !== config().origin) return privateResponse(failure(403, "forbidden"));
+    try {
+      if (!(await list(request)).some(({ id }) => id === organizationId)) return privateResponse(failure(403, "forbidden"));
+      return await authorize(request, { organization: organizationId, returnTo });
+    } catch (error) {
+      return privateResponse(authFailure(error));
+    }
+  }
+
   function withAuth(
     handler: (context: ProtectedContext, request: Request) => Response | Promise<Response>,
-    requirement?: OrganizationRequirement,
+    requirement: AccessPolicy = {},
   ) {
     // Bind the policy at registration, including the recheck after waiting for the session lock.
-    const organization = organizationPolicy(requirement);
+    const policy = bindPolicy(requirement);
     return async (request: Request): Promise<Response> => {
-      const { server, origin, scopes, transaction, coordinated } = config();
+      const { server, origin, scopes, transaction, coordinated, checkPermission, boundClient } = config();
       if (!["GET", "HEAD"].includes(request.method) && request.headers.get("origin") !== origin) {
         return privateResponse(failure(403, "forbidden"));
       }
@@ -300,8 +455,10 @@ export function createSigilen(options?: SigilenOptions) {
       const session = snapshot(auth, server.options.issuer);
       const commit = (response: Response) => privateResponse(auth.commit(response));
       if (!session) return commit(failure(401, "login_required"));
-      if (!permits(session, organization)) {
-        return commit(failure(403, "forbidden"));
+      try {
+        await enforce(auth, session, policy, checkPermission);
+      } catch (error) {
+        return commit(authFailure(error));
       }
       let ended = false;
       const token = checkedToken(auth);
@@ -318,7 +475,8 @@ export function createSigilen(options?: SigilenOptions) {
             if (ended || !latest || latest.user.sub !== session.user.sub) {
               throw new SigilenServerError("login_required", 401, "Sign in again.");
             }
-            if (!permits(latest, organization)) throw new SigilenServerError("forbidden", 403, "Access denied.");
+            if (latest.organization?.id !== session.organization?.id) throw new SigilenServerError("forbidden", 403, "Access denied.");
+            checkClaims(current, latest, policy);
             return { current, token: await checkedToken(current)(options) };
           } catch (error) {
             // A refused refresh can delete the session. Commit that deletion before reporting it.
@@ -335,7 +493,18 @@ export function createSigilen(options?: SigilenOptions) {
       });
       let response: Response;
       try {
-        response = await handler({ session, getAccessToken, account }, request);
+        const client = resourceClient(
+          server,
+          request,
+          session,
+          getAccessToken,
+          boundClient && (() => boundClient(session, request)),
+          () => !ended,
+        );
+        response = await handler(
+          { session, getAccessToken, account, ...client, can: (permission) => allowed(checkPermission, session, permission) },
+          request,
+        );
       } catch (error) {
         // Always clear an ended session, even if the application failed to render its response.
         response = ended ? failure(500, "account_request_failed") : authFailure(error);
@@ -352,5 +521,18 @@ export function createSigilen(options?: SigilenOptions) {
     };
   }
 
-  return { handlers: { GET: route, POST: route }, getSession, requireSession, withAuth, accountUrl };
+  return {
+    grants: () => advanced(config().server),
+    handlers: { GET: route, POST: route },
+    getSession,
+    requireSession,
+    withAuth,
+    withAction,
+    can,
+    authorize,
+    stepUp,
+    accountUrl,
+    organizationPortalUrl,
+    organizations: { list, switch: switchOrganization, acceptInvitation },
+  };
 }

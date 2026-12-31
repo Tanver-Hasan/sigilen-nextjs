@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.1 (unreleased)
 
+- Add request-scoped login, step-up and policy guards, AuthZEN checks, a Server Action wrapper, resource-bound fetch, organization helpers and optional React components in the source checkout.
 - Reject blank or duplicate session keys, reuse of a string client credential as a session key, and lifetimes that are not positive whole seconds. Check all keys before rolling out this change.
 - Bind the organization and optional role when registering a protected handler. Blank requirements now throw at registration.
 - Include `SECURITY.md` in the package and compare consecutive local packs during verification. Use `pnpm pack` to retain a tarball.

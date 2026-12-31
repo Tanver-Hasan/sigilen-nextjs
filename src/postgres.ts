@@ -1,6 +1,7 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { SessionStore, StoredSession } from "@sigilen/server";
+import type { SessionStore } from "@sigilen/server";
+import { validSession } from "./session.js";
 
 // Accept a node-postgres Pool without making its driver or types runtime requirements.
 interface Connection {
@@ -15,39 +16,6 @@ interface Client extends Connection {
 
 export interface PostgresPool extends Connection {
   connect(): Promise<Client>;
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function validSession(data: unknown, id: string, issuer: string): data is StoredSession {
-  return (
-    record(data) &&
-    data.id === id &&
-    typeof data.sub === "string" &&
-    record(data.user) &&
-    data.user.iss === issuer &&
-    data.user.sub === data.sub &&
-    (data.idToken === null || typeof data.idToken === "string") &&
-    (data.refreshToken === null || typeof data.refreshToken === "string") &&
-    (data.oidcSid === null || typeof data.oidcSid === "string") &&
-    (data.authTime === null || Number.isFinite(data.authTime)) &&
-    Number.isFinite(data.createdAt) &&
-    Number.isFinite(data.lastActiveAt) &&
-    typeof data.scope === "string" &&
-    Array.isArray(data.resources) &&
-    data.resources.every((r) => typeof r === "string") &&
-    Array.isArray(data.accessTokens) &&
-    data.accessTokens.every(
-      (t: unknown) =>
-        record(t) &&
-        typeof t.audience === "string" &&
-        typeof t.token === "string" &&
-        typeof t.scope === "string" &&
-        Number.isFinite(t.expiresAt),
-    )
-  );
 }
 
 /** Create once for one issuer and client. Supply both returned values to createSigilen. */

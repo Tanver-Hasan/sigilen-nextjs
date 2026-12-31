@@ -1,5 +1,6 @@
 import { ACCOUNT_SCOPES, createAccount, myAccountAudience, type AccountApi, type AccountScope } from "@sigilen/auth";
 import { SigilenServerError, type RequestAuth, type SigilenServer } from "@sigilen/server";
+import { proofFetch } from "./resources.js";
 
 export type ServerAccount = Omit<AccountApi, "openHosted">;
 
@@ -67,10 +68,11 @@ export function requestAccount(
             throw new SigilenServerError("forbidden", 403, "Account changes require a mutation handler.");
           }
           const headers = new Headers(init?.headers);
-          headers.set("authorization", `Bearer ${token.accessToken}`);
+          const send = proofFetch(token);
+          if (!send) headers.set("authorization", `Bearer ${token.accessToken}`);
           let response: Response;
           try {
-            response = await fetch(url, {
+            response = await (send ?? fetch)(url, {
               ...init,
               headers,
               cache: "no-store",

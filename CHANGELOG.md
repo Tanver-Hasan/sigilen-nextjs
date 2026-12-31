@@ -1,9 +1,23 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.2
+
+Install the built GitHub prerelease in a Next.js 16 App Router project with React 19 and Node.js 22 or newer. There is no npm registry release.
+
+```sh
+npm install https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
+```
+
+This command is for npm-managed applications. pnpm 12 blocks the nested GitHub tarball dependencies by default (`ERR_PNPM_EXOTIC_SUBDEP`). The source demo uses pnpm with a frozen lockfile instead.
 
 - Pin `@sigilen/server@0.1.0-alpha.1` from GitHub for opt-in JAR, JARM, RAR, DPoP and standalone grants. Use `fetchWithAuth` instead of assuming `getAccessToken()` always returns a bearer token.
-- Add request-scoped login, step-up and policy guards, AuthZEN checks, a Server Action wrapper, resource-bound fetch, organization helpers and optional React components in the source checkout.
+- Add request-scoped login, step-up and policy guards, AuthZEN checks, a Server Action wrapper, resource-bound fetch, organization helpers and optional React components.
+- Add `/sqlite` for single-host session storage and `/testing` for session fixtures and React snapshots.
+
+Bearer tokens and query callbacks remain the defaults. Configure matching issuer policies before enabling advanced options. This alpha is not a production certification: HTTPS staging and the target deployment store remain unverified. See the [authorization guide](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/v0.1.0-alpha.2/docs/wiki/Authorization.md) and [upgrade notes](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/v0.1.0-alpha.2/docs/wiki/Testing-and-upgrades.md).
+
+## 0.1.0-alpha.1 (source only)
+
 - Reject blank or duplicate session keys, reuse of a string client credential as a session key, and lifetimes that are not positive whole seconds. Check all keys before rolling out this change.
 - Bind the organization and optional role when registering a protected handler. Blank requirements now throw at registration.
 - Include `SECURITY.md` in the package and compare consecutive local packs during verification. Use `pnpm pack` to retain a tarball.

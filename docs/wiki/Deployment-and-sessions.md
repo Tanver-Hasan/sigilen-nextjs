@@ -18,7 +18,7 @@ The default rolling interval is one day. The absolute lifetime is seven days. Bo
 
 ## Store contract
 
-Implement these methods on your store and supply it as `session.store` in [explicit configuration](Configuration.md). Alpha.1 exports the `SessionStore` and `StoredSession` types.
+Implement these methods on your store and supply it as `session.store` in [explicit configuration](Configuration.md). The SDK exports the `SessionStore` and `StoredSession` types.
 
 | Method | Responsibility |
 | --- | --- |
@@ -31,7 +31,7 @@ Use persistent shared storage with expiration and restricted access. Never keep 
 
 ### Coordinating multiple replicas
 
-**Alpha.1 candidate:** configure `sessionTransaction` alongside `session: { secret, store }`. Its signature is `<T>(work: () => Promise<T>) => Promise<T>`. This is a store integration point, not a distributed lock supplied by the SDK.
+Configure `sessionTransaction` alongside `session: { secret, store }`. Its signature is `<T>(work: () => Promise<T>) => Promise<T>`. This is a store integration point, not a distributed lock supplied by the SDK.
 
 1. Begin an exclusive transaction and bind the store methods to its connection for the duration of `work`. For example, a PostgreSQL store can use request-local transaction context and lock the session row on `get` with `SELECT ... FOR UPDATE`. Every replica must use the same lock and namespace.
 2. Invoke `work()` exactly once. The SDK reads the session again before obtaining an access token, so it can see a rotation or logout that occurred while waiting. It does not hold the lock across the application handler.
@@ -40,7 +40,7 @@ Use persistent shared storage with expiration and restricted access. Never keep 
 
 With no `sessionTransaction`, the SDK deduplicates refreshes only within one server instance. A shared session table without coordination is not sufficient. The local SQLite test serializes every writer, so it demonstrates correctness for that fixture, not production throughput or multi-host durability.
 
-### PostgreSQL adapter (alpha.1)
+### PostgreSQL adapter
 
 `@sigilen/nextjs/postgres` is an optional server-only entry point. Install `pg` in your Node.js app. Apply the package's `postgres.sql` migration once as the schema owner, not on each app start. Give the app role only schema usage and table `SELECT`, `INSERT`, `UPDATE` and `DELETE`. Use a shared writable primary, not a read replica.
 
@@ -77,7 +77,7 @@ Use explicit `session.secret` arrays. First deploy `[old, next]` to **all** repl
 
 ## Signed back-channel logout
 
-**Alpha.1 only.** To let the issuer invalidate application sessions without a browser visit:
+To let the issuer invalidate application sessions without a browser visit:
 
 1. Implement the store contract including `deleteBy`. Index the stored `sub` and `oidcSid` in the correct namespace.
 2. Set `backchannelLogout: true` and `session: { secret, store }` on the same `createSigilen` configuration. A store without `deleteBy` is rejected.

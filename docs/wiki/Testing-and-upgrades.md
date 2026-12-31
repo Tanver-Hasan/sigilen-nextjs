@@ -7,11 +7,9 @@ pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 ```
 
-**Alpha.0, default branch:** run `pnpm typecheck`, `pnpm test` and `pnpm build:example`. Start `pnpm demo` and leave it running on `127.0.0.1:3000`. Run `pnpm test:e2e` in a second terminal, then stop the demo.
+For the alpha.2 checkout, run `pnpm check` followed by `pnpm test:replicas`. CI also runs `pnpm test:postgres` with a disposable database. The first command runs lint and format checks, SDK type checking, unit tests, the production example build, Chromium, example type checking and package inspection. Its browser test starts its own loopback server on port `3217`. You do not need `pnpm demo` running.
 
-**Alpha.1 candidate:** run `pnpm check` followed by `pnpm test:replicas`. CI also runs `pnpm test:postgres` with a disposable database. The first command runs lint and format checks, SDK type checking, unit tests, the production example build, Chromium, example type checking and package inspection. Its browser test starts its own loopback server on port `3217`. You do not need `pnpm demo` running.
-
-| Candidate command | What it verifies |
+| Command | What it verifies |
 | --- | --- |
 | `pnpm test` | SDK behavior, including session handling, organization checks and account API contracts |
 | `pnpm test:e2e` | The production Next.js sample and signed PAR, RAR, form JARM and DPoP with a simulated issuer and the installed server SDK (Node 22.15+ for module hooks) |
@@ -28,11 +26,11 @@ pnpm exec playwright install chromium
 | `pnpm check:deployment` | Offline staging preflight with non-loopback HTTPS origins for both app and issuer |
 | `pnpm test:deployment` | The deployed example's hosted flow, cookie lifecycle, redirect and API response policies through the proxy |
 
-Check [candidate CI](https://github.com/Tanver-Hasan/sigilen-nextjs/pull/4/checks) for Node.js 22, 24 and 26. These jobs use test fixtures, not a customer tenant. The [readiness report](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/feat/account-readiness/READINESS.md) describes the local tenant checks and outstanding staging work.
+Check [SDK CI](https://github.com/Tanver-Hasan/sigilen-nextjs/actions/workflows/check.yml) for Node.js 22, 24 and 26. These jobs use test fixtures, not a customer tenant. The [readiness report](https://github.com/Tanver-Hasan/sigilen-nextjs/blob/v0.1.0-alpha.2/READINESS.md) describes the earlier local tenant checks and outstanding staging work.
 
 ## Verify a configured staging tenant
 
-**Alpha.1 only.** Use a disposable staging account with standard hosted username/password sign-in. The automated flow does not complete an interactive consent or MFA prompt. Verify those flows separately under your tenant policy.
+Use a disposable staging account with standard hosted username/password sign-in. The automated flow does not complete an interactive consent or MFA prompt. Verify those flows separately under your tenant policy.
 
 1. Register the app as described in [Configuration](Configuration.md). Enable the two [My Account](My-Account.md) read scopes in the tenant and `example/.env.local`.
 2. Start the example with `pnpm dev` or `pnpm build:example` followed by `pnpm --dir example start`. The base URL must match the running app.
@@ -64,9 +62,10 @@ The first command validates configuration syntax only. It does not resolve hostn
 
 Auth redirects and protected API responses must keep `private, no-store` and `Referrer-Policy: no-referrer`. Positive `Age`, cache-hit indicators and conflicting shared-cache directives fail the check. These observations do not prove all cache rules or log redaction. Inspect proxy configuration and sanitized logs separately; never attach raw browser traces to a public issue.
 
-## Move from alpha.0 to alpha.1
+## Upgrade from an earlier source build to alpha.2
 
-1. Build and install the candidate tarball following [Quickstart](Quickstart.md). Check that your environment can install the new pinned `@sigilen/auth` GitHub dependency.
+1. Install the GitHub release asset following [Quickstart](Quickstart.md). Your installer must also be able to download the pinned `@sigilen/auth` and `@sigilen/server` GitHub releases.
 2. Keep basic login and logout working before enabling new features. Custom post-logout URLs must remain on your app origin. Handle `403` for ungranted resources and scopes.
 3. Register the hosted account root return URI. Enable only the API scopes you need and sign in again. Back-channel logout and organization guards remain opt-in.
-4. Verify your deployment with [the session checklist](Deployment-and-sessions.md). If you roll back, remove candidate-only imports and handlers before reinstalling alpha.0. Revoke grants in the tenant when access must end immediately.
+4. Bearer and query mode remain the defaults. Before opting in to [advanced authorization](Authorization.md), check issuer policies and replace hard-coded bearer headers with `fetchWithAuth`. Changing the DPoP key requires signing in again.
+5. Verify your deployment with [the session checklist](Deployment-and-sessions.md). If you roll back, remove unsupported options, imports and handlers before restoring the previous artifact. Revoke grants in the tenant when access must end immediately.

@@ -1,6 +1,6 @@
-## Request-specific authorization (source branch)
+## Request-specific authorization (alpha.2)
 
-These APIs extend `createSigilen` in the development checkout. The published source alpha at `a5fd8d6` does not have them. They do not require a new browser token store.
+These APIs extend `createSigilen` in the [GitHub prerelease](Quickstart.md). The earlier source build at `a5fd8d6` does not have them. They do not require a new browser token store.
 
 ### Advanced authorization
 

@@ -1,4 +1,4 @@
-An authenticated user may have no active organization. Both builds expose `session.organization` and `useAuth().organization`. Alpha.1 adds an organization guard and a dedicated React hook.
+An authenticated user may have no active organization. Read `session.organization` on the server or `useAuth().organization` in React. For organization switching and administration, see [Authorization](Authorization.md).
 
 ## Choose an organization at sign-in
 
@@ -6,7 +6,7 @@ In [explicit configuration](Configuration.md), use `login: { organization: "org_
 
 ## Check membership before serving data
 
-**Alpha.1 only.** The second argument of `withAuth` checks the organization ID and optionally an exact role. Replace `org_example` with your application's trusted organization ID.
+The second argument of `withAuth` checks the organization ID and optionally an exact role. Replace `org_example` with your application's trusted organization ID.
 
 The guard captures the requirement at registration. Changing the original options object later does not change the handler. A blank ID or explicitly blank role is a configuration error. Omit `role` for membership only.
 
@@ -46,7 +46,7 @@ For dynamic routes, resolve the target resource on the server and compare its or
 
 ## Display the active organization
 
-**Alpha.1 only.** Render this under [SigilenProvider](React-hooks.md):
+Render this under [SigilenProvider](React-hooks.md):
 
 ```tsx
 // app/organization-label.tsx

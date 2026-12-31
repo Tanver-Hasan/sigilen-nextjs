@@ -5,8 +5,10 @@
 Install the built GitHub prerelease in a Next.js 16 App Router project with React 19 and Node.js 22 or newer. There is no npm registry release.
 
 ```sh
-pnpm add https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
+npm install https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
 ```
+
+This command is for npm-managed applications. pnpm 12 blocks the nested GitHub tarball dependencies by default (`ERR_PNPM_EXOTIC_SUBDEP`). The source demo uses pnpm with a frozen lockfile instead.
 
 - Pin `@sigilen/server@0.1.0-alpha.1` from GitHub for opt-in JAR, JARM, RAR, DPoP and standalone grants. Use `fetchWithAuth` instead of assuming `getAccessToken()` always returns a bearer token.
 - Add request-scoped login, step-up and policy guards, AuthZEN checks, a Server Action wrapper, resource-bound fetch, organization helpers and optional React components.

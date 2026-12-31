@@ -25,11 +25,13 @@ The demo accepts no real credentials. Its issuer signs in a fictional user autom
 
 ## 2. Install the package in an existing app
 
-From your Next.js 16 App Router application with React 19 and Node.js 22+, install the built GitHub release asset, not a source archive:
+From an npm-managed Next.js 16 App Router application with React 19 and Node.js 22+, install the built GitHub release asset, not a source archive:
 
 ```sh
-pnpm add https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
+npm install https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
 ```
+
+Commit `package-lock.json`. The npm CLI fetches the SDK from GitHub, not the npm registry. The default pnpm 12 policy blocks this package's nested GitHub dependencies (`ERR_PNPM_EXOTIC_SUBDEP`). For pnpm, use the standalone demo in step 1 rather than disabling that policy or mixing lockfiles.
 
 Import `/server` and `/client`, not the package root. Optional entries include `/components`, `/testing`, `/sqlite` and the [PostgreSQL store](Deployment-and-sessions.md) at `/postgres`. The Sigilen dependencies resolve from pinned GitHub release URLs, so your installer must be able to fetch those assets.
 

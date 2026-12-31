@@ -7,10 +7,10 @@ Open source under the [MIT License](LICENSE). See the [security policy](SECURITY
 Next.js 16 App Router, React 19, Node.js 22+. This [GitHub prerelease](https://github.com/Tanver-Hasan/sigilen-nextjs/releases/tag/v0.1.0-alpha.2) is not published on npm. It adapts the [Sigilen server SDK](https://github.com/Tanver-Hasan/sigilen-server-nodejs) for a confidential web application. No middleware, client secret in the browser, or second SPA session.
 
 ```sh
-pnpm add https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
+npm install https://github.com/Tanver-Hasan/sigilen-nextjs/releases/download/v0.1.0-alpha.2/sigilen-nextjs-0.1.0-alpha.2.tgz
 ```
 
-For an existing app, skip to [App Router setup](#add-to-another-app-router-app). The demo and repository checks require a source checkout.
+Use this command in an npm-managed app, commit the lockfile and continue to [App Router setup](#add-to-another-app-router-app). By default pnpm 12 rejects the nested GitHub tarball dependencies (`ERR_PNPM_EXOTIC_SUBDEP`). Keep that policy enabled and use the source demo below for evaluation rather than mixing package managers in one project.
 
 ## Try it without credentials
 
